@@ -1,0 +1,99 @@
+# ComfyState
+
+A SillyTavern extension that keeps track of how the characters in a roleplay look and what they wear, and illustrates each bot message through ComfyUI.
+
+After every bot message a separate, cheap "tracker" LLM receives the current NPC state and the new message, and answers with tool calls in one response:
+
+- `add_npc`: a new named character, with permanent looks (hair, eyes, body) and their current outfit.
+- `set_outfit`: someone explicitly changed clothes. Each call must quote the message as evidence; calls whose quote is not in the text are rejected.
+- `generate_image`: who is visible plus a scene (pose, framing, location, lighting).
+
+The image prompt is assembled by code: `prepend, (lora, appearance, outfit) per character, scene`. The LLM never writes hair colour or clothing into an image prompt, so looks stay consistent across the chat.
+
+Outfits are stored as a small patch on each message, so swipes, deleted messages, branches and Continue all give the right state automatically. Images go into the message's built-in gallery (`extra.media`), so ST's image swipes work as usual.
+
+## Install
+
+Extensions → Install extension → paste this repository's URL. Or clone it into `public/scripts/extensions/third-party/` of your SillyTavern install. Reload the tab.
+
+## Tracker LLM
+
+Any endpoint that speaks the Anthropic Messages API with tools (`POST /v1/messages`). The endpoint field accepts `https://host`, `https://host/v1` or the full `.../v1/messages` URL.
+
+- **Check key** lists the endpoint's models (fills the model field's suggestions).
+- **Test tools** sends one built-in seeding example and passes when a single response contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote checks out. Some models or gateways only make one tool call per response; those don't work with this extension.
+- Thinking is disabled by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Turn the option off only if the endpoint rejects the field.
+- The API key is stored **in plain text** in SillyTavern's `settings.json`. Use a key with a spending limit.
+
+Browsers block direct calls to most API hosts (CORS). Either the endpoint allows browser access, or tick **Send through SillyTavern's CORS proxy**, which needs this in SillyTavern's `config.yaml`:
+
+```yaml
+enableCorsProxy: true
+```
+
+## ComfyUI
+
+Start ComfyUI so the SillyTavern page may call it:
+
+```
+python main.py --enable-cors-header http://127.0.0.1:8000
+```
+
+Use your SillyTavern origin (scheme, host and port as shown in the address bar), not `*`: a wildcard lets any web page you open drive your ComfyUI.
+
+Images are downscaled to at most 1280 px, re-encoded as WebP and uploaded into SillyTavern's own image folder, so chats still show them when ComfyUI is off or on another device.
+
+### Workflows
+
+The bundled `workflows/default.json` is a plain SDXL text-to-image graph. Its checkpoint, steps, CFG, sampler and scheduler are written directly in the file. To use another workflow, export it from ComfyUI with **Save (API Format)**, put these placeholders where the values go (in quotes), and paste the JSON into the Workflow field:
+
+| Placeholder | Value |
+|---|---|
+| `"{{POSITIVE_PROMPT}}"` | assembled prompt (string) |
+| `"{{NEGATIVE_PROMPT}}"` | negative prompt setting (string) |
+| `"{{WIDTH}}"`, `"{{HEIGHT}}"` | 832×1216, 1024×1024 or 1216×832 (numbers) |
+| `"{{SEED}}"` | random seed (number) |
+
+**Load default workflow** fills the field with the bundled graph as a starting point.
+
+A per-NPC `lora` such as `<lora:anna:0.8>` only works when the workflow has a `LoraTagLoader` node (the `comfyui_lora_tag_loader` custom node) between the checkpoint and the prompt. Without one, the tag is just text in the prompt. The default workflow has none.
+
+Prompts are comma-separated booru tags; models that want prose prompts are not supported.
+
+## NPC editor
+
+The settings panel lists the NPCs of the open chat: appearance, current outfit and LoRA.
+
+- Editing an outfit records it on the last message and wins over the tracker's guess for that message.
+- Deleting an NPC blocks the name: the tracker will not add it again in this chat.
+- Tags that are not Danbooru general tags are flagged, with a few suggestions to click. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
+
+Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps your outfit edits) and **New image** (same characters and scene with a new seed and today's outfits, no LLM call).
+
+## Known interactions
+
+- **Stable Diffusion extension, image swipe.** With SillyTavern's *Image Swipe Behavior* set to generate, swiping right on the last image of a message makes the built-in Stable Diffusion extension generate one with its own settings. Set it to not generate if that is unwanted.
+- **Send inline images.** When that chat-completion option is on, ST also sends the generated images to the roleplay model.
+- If you press Stop mid-stream, the tracker may run on the cut-off text. Re-run fixes it.
+
+## Tag list
+
+`data/tags.txt` holds Danbooru general-category tags (one per line, underscores as spaces, most-used first). It is built from a Danbooru tag CSV (`tag,category,count,aliases`, sorted by post count) with:
+
+```
+tr -d '\r' < danbooru_tags.csv | awk -F, 'NR>1 && $2==0 && $1 !~ /^"/ {gsub(/_/," ",$1); print $1}' > data/tags.txt
+```
+
+If the file is missing, tracking still works; tags are just not singularised or flagged.
+
+## Development
+
+No build step. Tests cover the pure logic in `src/state.js`:
+
+```
+node --test
+```
+
+## License
+
+AGPL-3.0, see `LICENSE`.
