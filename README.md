@@ -67,11 +67,11 @@ Prompts are comma-separated booru tags; models that want prose prompts are not s
 
 ## NPC editor
 
-The settings panel lists the NPCs of the open chat: appearance, current outfit and LoRA.
+**ComfyState NPCs** in the wand menu (beside the chat input) opens the NPCs of the open chat. Each NPC is one row with its name, a ⚠ count of unknown tags and its current outfit; tap a row to edit its appearance, current outfit and LoRA.
 
 - Editing an outfit records it on the last message and wins over the tracker's guess for that message.
-- Deleting an NPC blocks the name: the tracker will not add it again in this chat.
-- Tags that are not Danbooru general tags are flagged, with a few suggestions to click. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
+- Deleting an NPC (after a confirmation) blocks the name: the tracker will not add it again in this chat.
+- Tags that are not Danbooru general tags are flagged with a small picker; choosing a suggestion replaces the tag. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
 
 Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps your outfit edits for that message) and **New image** (same characters, visible outfit items and scene with a new seed and the outfits as of that message, no LLM call).
 

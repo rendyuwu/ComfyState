@@ -127,31 +127,34 @@ async function testComfy() {
     }
 }
 
-// ---- NPC editor ----
+// ---- NPC editor (popup from the wand menu) ----
 
 function splitTags(text) {
     return String(text ?? "").split(",").map((t) => t.trim()).filter(Boolean);
 }
 
-/** Unknown tags in a field, each with a few clickable suggestions. */
-function tagHints(known, text, key, field) {
-    if (!known) return null;
+/** Tags in `text` that are not Danbooru general tags; none when the tag list is missing. */
+function unknownTags(known, text) {
+    return known ? splitTags(text).filter((tag) => !known.has(normalizeTags(tag, null))) : [];
+}
+
+/** One small native picker per unknown tag, wrapping on one line: "⚠ tag", then its suggestions. */
+function tagHints(known, tags, field) {
+    if (!tags.length) return null;
     const $hints = $("<div class='comfystate-hints'>");
-    for (const tag of splitTags(text)) {
-        if (known.has(normalizeTags(tag, null))) continue;
-        const $row = $("<div>").append($("<small>").text(`${tag} → `));
-        for (const s of suggestTags(normalizeTags(tag, null), known)) {
-            $row.append($("<span class='menu_button comfystate-suggest'>").text(s).data({ key, field, tag, s }));
-        }
-        $hints.append($row);
+    for (const tag of tags) {
+        const $pick = $("<select class='text_pole comfystate-suggest'>").data({ field, tag })
+            .append($("<option value=''>").text(`⚠ ${tag}`));
+        for (const s of suggestTags(normalizeTags(tag, null), known)) $pick.append($("<option>").val(s).text(s));
+        $hints.append($pick.prop("disabled", $pick.children().length === 1));
     }
     return $hints;
 }
 
 export async function renderEditor() {
     const $root = $("#comfystate_npcs");
-    // Never rebuild under the user's cursor: an unsaved edit would be lost.
-    if (!$root.length || $root[0].contains(document.activeElement)) return;
+    // Never rebuild under a focused control: a typed edit would be lost, an open picker would vanish.
+    if (!$root.length || $(document.activeElement).is("#comfystate_npcs :input")) return;
     const c = ctx();
     if (!c.chatId) {
         $root.empty().append("<small>No chat open.</small>");
@@ -160,25 +163,35 @@ export async function renderEditor() {
     const npcs = getNpcs();
     const outfits = outfitsAt(c.chat, c.chat.length - 1);
     const known = await knownTags();
+    const open = new Set($root.children("[open]").map((_, el) => el.dataset.key).get());
     $root.empty();
     const entries = Object.entries(npcs).filter(([, n]) => !n.blocked);
     if (!entries.length) $root.append("<small>No NPCs yet. They are added as the story introduces them.</small>");
     for (const [key, npc] of entries) {
-        const $row = $("<div class='comfystate-npc'>").attr("data-key", key).append(
-            $("<div class='flex-container alignItemsCenter'>").append(
-                $("<b class='flex1'>").text(npc.name),
-                $("<div class='menu_button fa-solid fa-trash comfystate-delete' title='Delete and never re-add'>"),
+        const outfit = outfits[key] ?? "";
+        const badAppearance = unknownTags(known, npc.appearance);
+        const badOutfit = unknownTags(known, outfit);
+        const unknown = badAppearance.length + badOutfit.length;
+        $root.append($("<details class='comfystate-npc'>").attr("data-key", key).prop("open", open.has(key)).append(
+            $("<summary>").append(
+                $("<div class='flex-container flexnowrap alignItemsCenter'>").append(
+                    $("<b class='flex1'>").text(npc.name),
+                    unknown ? $("<small class='comfystate-unknown' title='Tags not in the Danbooru list'>").text(`⚠ ${unknown}`) : null,
+                    $("<i class='fa-solid fa-chevron-down comfystate-chevron'>"),
+                ),
+                $("<small class='comfystate-preview'>").text(outfit || "No outfit yet"),
             ),
             $("<small>").text("Appearance"),
-            $("<textarea class='text_pole textarea_compact' rows='2' data-field='appearance'>").val(npc.appearance),
-            tagHints(known, npc.appearance, key, "appearance"),
+            $("<textarea class='text_pole textarea_compact' rows='3' data-field='appearance'>").val(npc.appearance),
+            tagHints(known, badAppearance, "appearance"),
             $("<small>").text("Outfit now"),
-            $("<textarea class='text_pole textarea_compact' rows='2' data-field='outfit'>").val(outfits[key] ?? ""),
-            tagHints(known, outfits[key], key, "outfit"),
+            $("<textarea class='text_pole textarea_compact' rows='3' data-field='outfit'>").val(outfit),
+            tagHints(known, badOutfit, "outfit"),
             $("<small>").text("LoRA (needs a LoraTagLoader node)"),
             $("<input class='text_pole' data-field='lora'>").val(npc.lora),
-        );
-        $root.append($row);
+            $("<div class='menu_button menu_button_icon comfystate-delete' title='Delete and never re-add'>")
+                .append("<i class='fa-solid fa-trash'></i>", $("<span>").text("Delete")),
+        ));
     }
 }
 
@@ -202,23 +215,32 @@ async function saveField(key, field, value) {
     renderEditor();
 }
 
-function wireEditor() {
-    $("#comfystate_npcs")
+function openNpcEditor() {
+    const { callGenericPopup, POPUP_TYPE, POPUP_RESULT } = ctx();
+    const $root = $("<div id='comfystate_npcs'>")
         .on("change", "[data-field]", function () {
             saveField($(this).closest(".comfystate-npc").data("key"), this.dataset.field, this.value.trim());
+        })
+        .on("change", ".comfystate-suggest", function () {
+            const { field, tag } = $(this).data();
+            const $npc = $(this).closest(".comfystate-npc");
+            const text = $npc.find(`[data-field='${field}']`).val();
+            this.blur(); // a focused control blocks renderEditor's rebuild
+            saveField($npc.data("key"), field, splitTags(text).map((t) => (t === tag ? this.value : t)).join(", "));
         })
         .on("click", ".comfystate-delete", async function () {
             const npc = getNpcs()[$(this).closest(".comfystate-npc").data("key")];
             if (!npc) return;
+            if (await callGenericPopup($("<p>").text(`Delete ${npc.name}? The tracker will not add them again in this chat.`),
+                POPUP_TYPE.CONFIRM) !== POPUP_RESULT.AFFIRMATIVE) return;
             npc.blocked = true;
             await ctx().saveChat();
             renderEditor();
-        })
-        .on("click", ".comfystate-suggest", function () {
-            const { key, field, tag, s } = $(this).data();
-            const text = $(this).closest(".comfystate-npc").find(`[data-field='${field}']`).val();
-            saveField(key, field, splitTags(text).map((t) => (t === tag ? s : t)).join(", "));
         });
+    // Not awaited: show() puts the popup into the DOM synchronously, and renderEditor looks the root up there.
+    callGenericPopup($("<div>").append($("<h3>").text("NPCs in this chat"), $root), POPUP_TYPE.TEXT, "",
+        { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
+    renderEditor();
 }
 
 // ---- Buttons on bot messages (DOM only, re-added after re-renders) ----
@@ -266,7 +288,9 @@ export async function initUI() {
             toastr.error(err.message, "ComfyState");
         }
     });
-    wireEditor();
+    $("#extensionsMenu").append("<div id='comfystate_npcs_button' class='list-group-item flex-container flexGap5'>"
+        + "<div class='fa-solid fa-users extensionsMenuExtensionButton'></div>ComfyState NPCs</div>");
+    $("#comfystate_npcs_button").on("click", openNpcEditor);
     document.addEventListener("click", onMessageButton, true);
 
     const { eventSource, event_types } = ctx();
@@ -280,5 +304,4 @@ export async function initUI() {
         eventSource.on(type, renderEditor);
     }
     later();
-    renderEditor();
 }

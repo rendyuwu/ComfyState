@@ -1,0 +1,55 @@
+.comfystate-npc {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    padding: 0 10px;
+    margin-bottom: 6px;
+}
+
+.comfystate-npc[open] {
+    padding-bottom: 10px;
+}
+
+.comfystate-npc > summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 10px 0;
+}
+
+.comfystate-npc > summary::-webkit-details-marker {
+    display: none;
+}
+
+.comfystate-unknown {
+    color: var(--golden);
+}
+
+.comfystate-npc[open] .comfystate-chevron {
+    transform: rotate(180deg);
+}
+
+/* One line; hidden when open, where the outfit field shows the whole text. */
+.comfystate-preview {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    opacity: 0.7;
+}
+
+.comfystate-npc[open] .comfystate-preview {
+    display: none;
+}
+
+.comfystate-hints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 2px 0 6px;
+}
+
+.comfystate-hints select {
+    width: auto;
+    max-width: 100%;
+    margin: 0;
+    font-size: smaller;
+}
