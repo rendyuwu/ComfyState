@@ -1,0 +1,122 @@
+// Anthropic Messages transport: one tool-use call, plus a /v1/models lookup for the key check.
+
+const ANTHROPIC_VERSION = "2023-06-01";
+
+// Accepts https://host, https://host/v1 or https://host/v1/messages; `leaf` is "messages" or "models".
+function endpointUrl(base, leaf) {
+    const root = String(base || "").trim().replace(/\/+$/, "").replace(/\/v1(\/messages)?$/, "");
+    if (!root) throw new Error("LLM endpoint URL is not set.");
+    try {
+        new URL(root);
+    } catch {
+        throw new Error(`LLM endpoint URL is not a valid URL: ${root}`);
+    }
+    return `${root}/v1/${leaf}`;
+}
+
+// Lowercase names so ST's "Content-Type" and ours never travel as two headers
+// (the ST CORS proxy forwards an empty body when that happens).
+function mergeHeaders(...sources) {
+    const merged = {};
+    for (const source of sources) {
+        for (const [name, value] of Object.entries(source || {})) merged[name.toLowerCase()] = value;
+    }
+    return merged;
+}
+
+function oneLine(data, raw, response) {
+    return String(data?.error?.message || data?.message || raw || response.statusText || "no response body")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300);
+}
+
+async function exchange(s, endpoint, init, signal) {
+    const key = String(s.llm_key || "").trim();
+    const auth = { "anthropic-version": ANTHROPIC_VERSION };
+    if (key) {
+        if (s.llm_auth === "bearer") auth.authorization = `Bearer ${key}`;
+        else auth["x-api-key"] = key;
+    }
+    const proxy = !!s.llm_cors_proxy;
+    // Anthropic refuses browser calls without this; behind the proxy the call is server-side.
+    if (!proxy) auth["anthropic-dangerous-direct-browser-access"] = "true";
+
+    const timeoutMs = Math.max(1000, Number(s.llm_timeout_ms) || 60000);
+    const deadline = AbortSignal.timeout(timeoutMs);
+    let response;
+    try {
+        response = await fetch(proxy ? `/proxy/${endpoint}` : endpoint, {
+            ...init,
+            headers: mergeHeaders(proxy && SillyTavern.getContext().getRequestHeaders(), auth, init.headers),
+            signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        });
+    } catch (err) {
+        if (signal?.aborted) throw err;
+        if (err?.name === "TimeoutError") {
+            throw new Error(`The LLM did not answer within ${timeoutMs} ms. Raise llm_timeout_ms.`);
+        }
+        const hint = proxy ? "" : " If the endpoint blocks browser CORS, enable the CORS proxy option.";
+        throw new Error(`Could not reach ${endpoint}: ${err?.message || err}.${hint}`);
+    }
+
+    const raw = await response.text().catch(() => "");
+    let data = null;
+    try {
+        data = JSON.parse(raw);
+    } catch {}
+
+    if (!response.ok) {
+        const detail = oneLine(data, raw, response);
+        if (response.status === 401 || response.status === 403) {
+            throw new Error(`The endpoint rejected the API key (${response.status}): ${detail}`);
+        }
+        if (response.status === 400 && /thinking/i.test(raw)) {
+            throw new Error(`The model rejected the thinking field (${detail}). Turn off llm_disable_thinking.`);
+        }
+        const hint = proxy && response.status === 404
+            ? " If the CORS proxy is disabled, set enableCorsProxy: true in SillyTavern's config.yaml."
+            : "";
+        throw new Error(`LLM request failed (${response.status}): ${detail}${hint}`);
+    }
+    if (!data || typeof data !== "object") {
+        throw new Error(`The endpoint returned an unreadable response: ${raw.slice(0, 300) || "empty body"}`);
+    }
+    return data;
+}
+
+export async function callTools(s, { system, user, tools, signal }) {
+    const endpoint = endpointUrl(s.llm_url, "messages");
+    const model = String(s.llm_model || "").trim();
+    if (!model) throw new Error("LLM model is not set.");
+
+    // No tool_choice: auto is the default and some newer Claude models reject forced tool use.
+    const body = {
+        model,
+        max_tokens: s.llm_max_tokens,
+        stream: false,
+        system,
+        messages: [{ role: "user", content: user }],
+        tools,
+        ...(s.llm_disable_thinking ? { thinking: { type: "disabled" } } : {}),
+    };
+    const data = await exchange(s, endpoint, {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+    }, signal);
+
+    const calls = (Array.isArray(data.content) ? data.content : [])
+        .filter(b => b?.type === "tool_use")
+        .map(({ name, input }) => ({ name, input }));
+    const warning = data.stop_reason === "max_tokens"
+        ? "The LLM reply was cut off by the token limit; raise llm_max_tokens."
+        : null;
+    return { calls, warning };
+}
+
+export async function listModels(s, signal) {
+    const data = await exchange(s, endpointUrl(s.llm_url, "models"), { method: "GET" }, signal);
+    if (!Array.isArray(data.data)) throw new Error("The endpoint returned no model list.");
+    return data.data.map(m => m?.id).filter(id => typeof id === "string" && id);
+}
