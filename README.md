@@ -76,7 +76,7 @@ Prompts are comma-separated booru tags; models that want prose prompts are not s
 
 - **Sync** sends the card(s), persona, the active lorebook entries and the last 10 messages to the tracker LLM: it adds every named character missing from the list and corrects outfits those messages contradict (for example card clothes the story has replaced). No image. Corrected outfits are recorded on the last message like an editor edit.
 - Editing an outfit records it on the last message and wins over the tracker's guess for that message.
-- Deleting an NPC (after a confirmation) blocks the name: the tracker will not add it again in this chat.
+- **Delete** removes an NPC (after a confirmation); **Delete all** removes every NPC in the chat. A deleted NPC comes back when Sync runs or a later message names them. NPCs that older versions kept out for good after a delete are removed as well, so they can come back too.
 - Tags that are not Danbooru general tags are flagged with a small picker; choosing a suggestion replaces the tag. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
 
 Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps your outfit edits for that message) and **New image** (same characters, visible outfit items and scene with a new seed and the outfits as of that message, no LLM call).

@@ -25,7 +25,7 @@ test("2. user patch beats ops in the same message", () => {
   assert.equal(outfitsAt(chat, 0).anna, "manual");
 });
 
-const anna = { name: "Anna", appearance: "silver locket pendant", lora: "", blocked: false };
+const anna = { name: "Anna", appearance: "silver locket pendant", lora: "" };
 
 test("3. evidence: not from NPC STATE, case/space/quote tolerant, ellipsis pieces all must match", () => {
   const messageText = "Anna slips into a Wool Coat.  The rain   falls hard. She smiles.";
@@ -40,20 +40,19 @@ test("3. evidence: not from NPC STATE, case/space/quote tolerant, ellipsis piece
 });
 
 test("4. add_npc may quote the card while seeding; set_outfit may not", () => {
-  const ctx = { npcs: { elena: { name: "Elena", appearance: "x", lora: "", blocked: false } }, messageText: "hello there", seedText: "Mira has green eyes" };
+  const ctx = { npcs: { elena: { name: "Elena", appearance: "x", lora: "" } }, messageText: "hello there", seedText: "Mira has green eyes" };
   const add = apply([{ name: "add_npc", input: { name: "Mira", appearance: "green eyes", outfit: "apron", evidence: "Mira has green eyes" } }], ctx);
   assert.equal(add.npcAdds.length, 1);
   const set = apply([{ name: "set_outfit", input: { name: "Elena", outfit: "apron", evidence: "Mira has green eyes" } }], ctx);
   assert.equal(set.ops.length, 0);
 });
 
-test("5. add_npc for an existing or blocked name is rejected and changes nothing", () => {
-  const npcs = { anna, bob: { name: "Bob", appearance: "x", lora: "", blocked: true } };
+test("5. add_npc for an existing name (any case) is rejected and changes nothing", () => {
+  const npcs = { anna };
   const snapshot = structuredClone(npcs);
-  const add = (name) => ({ name: "add_npc", input: { name, appearance: "1girl", outfit: "dress", evidence: "they arrive" } });
-  const r = apply([add("ANNA"), add("Bob")], { npcs, messageText: "they arrive" });
+  const r = apply([{ name: "add_npc", input: { name: "ANNA", appearance: "1girl", outfit: "dress", evidence: "they arrive" } }], { npcs, messageText: "they arrive" });
   assert.deepEqual([r.npcAdds, r.ops], [[], []]);
-  assert.equal(r.rejected.length, 2);
+  assert.equal(r.rejected.length, 1);
   assert.deepEqual(npcs, snapshot);
 });
 
@@ -67,8 +66,8 @@ test("6. add_npc then set_outfit for the same name: both applied in order", () =
   assert.deepEqual(r.rejected, []);
 });
 
-test("7. generate_image drops unknown/blocked names, ignores a second call", () => {
-  const npcs = { anna, bob: { name: "Bob", appearance: "x", lora: "", blocked: true } };
+test("7. generate_image drops unknown names, ignores a second call", () => {
+  const npcs = { anna };
   const r = apply([
     { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], count: "1girl, solo", scene: "standing, smile", ar: "bogus" } },
     { name: "generate_image", input: { characters: ["Anna"], scene: "second", ar: "square" } },
@@ -161,7 +160,7 @@ test("17. visibleOutfit keeps stored wording and order; \"\" lists nothing; no l
 });
 
 test("18. visible_outfit \"\" is no error; a missing field is reported", () => {
-  const npcs = { anna, bob: { name: "Bob", appearance: "1boy", lora: "", blocked: false } };
+  const npcs = { anna, bob: { name: "Bob", appearance: "1boy", lora: "" } };
   const r = apply([{ name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit: "" }, { name: "Bob" }], scene: "upper body" } }],
     { npcs, outfits: { anna: "white shirt", bob: "grey hoodie" } });
   assert.deepEqual(r.image.characters, ["anna", "bob"]);

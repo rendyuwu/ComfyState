@@ -63,7 +63,10 @@ export function loadDefaultWorkflowText() {
 
 export function getNpcs() {
     const metadata = ctx().chatMetadata;
-    return (metadata[MODULE] ??= { npcs: {} }).npcs;
+    const npcs = (metadata[MODULE] ??= { npcs: {} }).npcs;
+    // Delete used to leave a `blocked` entry that kept the name out for good; those are deleted now.
+    for (const [key, npc] of Object.entries(npcs)) if (npc.blocked) delete npcs[key];
+    return npcs;
 }
 
 // By identity, not send_date alone: legacy (minute precision) and imported
@@ -94,7 +97,6 @@ async function seedSources() {
 
 function npcState(npcs, outfits) {
     const lines = Object.entries(npcs)
-        .filter(([, n]) => !n.blocked)
         .map(([key, n]) => `- ${n.name} | appearance: ${n.appearance} | outfit: ${outfits[key] || "(unknown)"}`);
     return `## NPC STATE\n${lines.join("\n") || "(none yet)"}`;
 }
@@ -166,7 +168,7 @@ export function sync() {
         const result = applyToolCalls(calls, {
             npcs, outfits, messageText: recent.map((m) => m.mes).join("\n"), seedText: [seed.card, seed.persona, lore].join("\n"), known,
         });
-        for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "", blocked: false };
+        for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
         for (const op of result.ops) setUserOutfit(c.chat, op.name, op.outfit);
         await c.saveChat();
         onChange();
@@ -188,7 +190,7 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
 
     const npcs = getNpcs();
     const [seed, lore] = await Promise.all([
-        Object.values(npcs).some((n) => !n.blocked) ? null : seedSources(),
+        Object.keys(npcs).length ? null : seedSources(),
         worldInfo(scanIndex),
     ]);
     if (runEpoch !== epoch) return;
@@ -218,7 +220,7 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     const messageText = [prev?.mes, mes].filter(Boolean).join("\n");
     const seedText = [seed?.card, seed?.persona, lore].filter(Boolean).join("\n");
     const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
-    for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "", blocked: false };
+    for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
 
     // user[] belongs to the editor: keep it when the old patch is this version
     // of the message, or when this is a continue of it.
@@ -257,7 +259,7 @@ function enqueueImage(msg, { characters, visible, count, scene, ar }, runEpoch =
         if (index < 0) return;
 
         const npcs = getNpcs();
-        const chars = characters.filter((k) => npcs[k] && !npcs[k].blocked);
+        const chars = characters.filter((k) => npcs[k]);
         const outfits = outfitsAt(ctx().chat, index);
         // Images made before visible outfits existed have no `visible`: their outfits were already visible-only.
         if (visible) {

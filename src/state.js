@@ -90,24 +90,23 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
     rejected.push({ tool, input, reason });
     console.warn("[ComfyState]", "rejected", tool, reason, input);
   };
-  const usable = (key) => cur[key] && !cur[key].blocked;
 
   for (const { name: tool, input = {} } of calls) {
     const name = String(input.name ?? "").trim();
     const key = npcKey(name);
     if (tool === "add_npc") {
       if (!name) reject(tool, input, "empty name");
-      else if (cur[key]) reject(tool, input, `${name} already exists or is blocked`);
+      else if (cur[key]) reject(tool, input, `${name} already exists`);
       else if (!hasEvidence(input.evidence, `${messageText}\n${seedText}`)) reject(tool, input, "evidence not found in text");
       else {
         const appearance = normalizeTags(input.appearance, known), outfit = normalizeTags(input.outfit, known);
         if (!appearance || !outfit) { reject(tool, input, "empty appearance or outfit"); continue; }
-        cur[key] = { name, appearance, lora: "", blocked: false };
+        cur[key] = { name, appearance, lora: "" };
         npcAdds.push({ key, name, appearance });
         ops.push({ name: key, outfit });
       }
     } else if (tool === "set_outfit") {
-      if (!usable(key)) reject(tool, input, `unknown character ${name}`);
+      if (!cur[key]) reject(tool, input, `unknown character ${name}`);
       else if (!hasEvidence(input.evidence, messageText)) reject(tool, input, "evidence not found in messages");
       else {
         const outfit = normalizeTags(input.outfit, known);
@@ -125,7 +124,7 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
       const characters = [], visible = {};
       for (const c of Array.isArray(input.characters) ? input.characters : []) {
         const k = npcKey(c?.name ?? c);
-        if (!usable(k) || characters.includes(k)) continue;
+        if (!cur[k] || characters.includes(k)) continue;
         characters.push(k);
         // "" = no clothes in the image; no field = unknown, the image is skipped at render.
         if (typeof c?.visible_outfit === "string") visible[k] = normalizeTags(c.visible_outfit, known);

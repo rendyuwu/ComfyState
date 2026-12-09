@@ -165,7 +165,7 @@ export async function renderEditor() {
     const known = await knownTags();
     const open = new Set($root.children("[open]").map((_, el) => el.dataset.key).get());
     $root.empty();
-    const entries = Object.entries(npcs).filter(([, n]) => !n.blocked);
+    const entries = Object.entries(npcs);
     if (!entries.length) $root.append("<small>No NPCs yet. They are added as the story introduces them.</small>");
     for (const [key, npc] of entries) {
         const outfit = outfits[key] ?? "";
@@ -189,7 +189,7 @@ export async function renderEditor() {
             tagHints(known, badOutfit, "outfit"),
             $("<small>").text("LoRA (needs a LoraTagLoader node)"),
             $("<input class='text_pole' data-field='lora'>").val(npc.lora),
-            $("<div class='menu_button menu_button_icon comfystate-delete' title='Delete and never re-add'>")
+            $("<div class='menu_button menu_button_icon comfystate-delete' title='Delete'>")
                 .append("<i class='fa-solid fa-trash'></i>", $("<span>").text("Delete")),
         ));
     }
@@ -225,8 +225,18 @@ async function onSync() {
     }
 }
 
-function openNpcEditor() {
+/** Confirms, then removes `keys` from the chat's NPCs; the tracker or Sync may add them again. */
+async function deleteNpcs(keys, question) {
     const { callGenericPopup, POPUP_TYPE, POPUP_RESULT } = ctx();
+    if (!keys.length || await callGenericPopup($("<p>").text(question), POPUP_TYPE.CONFIRM) !== POPUP_RESULT.AFFIRMATIVE) return;
+    const npcs = getNpcs();
+    for (const key of keys) delete npcs[key];
+    await ctx().saveChat();
+    renderEditor();
+}
+
+function openNpcEditor() {
+    const { callGenericPopup, POPUP_TYPE } = ctx();
     const $root = $("<div id='comfystate_npcs'>")
         .on("change", "[data-field]", function () {
             saveField($(this).closest(".comfystate-npc").data("key"), this.dataset.field, this.value.trim());
@@ -238,21 +248,23 @@ function openNpcEditor() {
             this.blur(); // a focused control blocks renderEditor's rebuild
             saveField($npc.data("key"), field, splitTags(text).map((t) => (t === tag ? this.value : t)).join(", "));
         })
-        .on("click", ".comfystate-delete", async function () {
-            const npc = getNpcs()[$(this).closest(".comfystate-npc").data("key")];
-            if (!npc) return;
-            if (await callGenericPopup($("<p>").text(`Delete ${npc.name}? The tracker will not add them again in this chat.`),
-                POPUP_TYPE.CONFIRM) !== POPUP_RESULT.AFFIRMATIVE) return;
-            npc.blocked = true;
-            await ctx().saveChat();
-            renderEditor();
+        .on("click", ".comfystate-delete", function () {
+            const key = $(this).closest(".comfystate-npc").data("key");
+            const npc = getNpcs()[key];
+            if (npc) deleteNpcs([key], `Delete ${npc.name}? Sync or a later message that names them adds them again.`);
         });
     const $sync = $("<div class='menu_button menu_button_icon' title='Add every character from the card and the last messages; fix outfits those messages contradict'>")
         .append("<i class='fa-solid fa-rotate'></i>", $("<span>").text("Sync"))
         .on("click", onSync);
+    const $deleteAll = $("<div class='menu_button menu_button_icon' title='Delete every NPC in this chat'>")
+        .append("<i class='fa-solid fa-trash'></i>", $("<span>").text("Delete all"))
+        .on("click", () => {
+            const keys = Object.keys(getNpcs());
+            deleteNpcs(keys, `Delete all ${keys.length} NPCs in this chat?`);
+        });
     // Not awaited: show() puts the popup into the DOM synchronously, and renderEditor looks the root up there.
     callGenericPopup($("<div>").append(
-        $("<div class='flex-container alignItemsCenter'>").append($("<h3 class='flex1'>").text("NPCs in this chat"), $sync),
+        $("<div class='flex-container alignItemsCenter'>").append($("<h3 class='flex1'>").text("NPCs in this chat"), $sync, $deleteAll),
         $root,
     ), POPUP_TYPE.TEXT, "", { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
     renderEditor();
