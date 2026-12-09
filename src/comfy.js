@@ -94,6 +94,7 @@ export async function poll(host, promptId, timeoutMs, signal) {
             const img = out.images?.find((i) => i.type === "output");
             if (img) return { filename: img.filename, subfolder: img.subfolder ?? "" };
         }
+        if (entry.status?.completed) throw new Error("ComfyUI finished without an output image (the workflow needs a SaveImage node)");
     }
     const err = new Error(`Timed out after ${timeoutMs / 1000}s waiting for ComfyUI${lastErr ? ` (${lastErr.message})` : ""}`);
     err.name = "TimeoutError";
