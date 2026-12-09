@@ -48,6 +48,25 @@ export async function systemStats(host) {
     return await res.json();
 }
 
+// The Checkpoint setting takes a combined checkpoint or a diffusion_models file (UNETLoader).
+const MODEL_SOURCES = [["CheckpointLoaderSimple", "ckpt_name"], ["UNETLoader", "unet_name"]];
+
+/** Model filenames for the Checkpoint setting, checkpoints first; a loader ComfyUI lacks or fails on adds none. */
+export async function listCheckpoints(host) {
+    const lists = await Promise.all(MODEL_SOURCES.map(async ([node, input]) => {
+        try {
+            const res = await req(`${trim(host)}/object_info/${node}`);
+            // Legacy combo: [[...files], meta]. V3 combo: ["COMBO", { options: [...files] }].
+            const [head, meta] = (await res.json())?.[node]?.input?.required?.[input] ?? [];
+            const files = head === "COMBO" ? meta?.options : head;
+            return Array.isArray(files) ? files : [];
+        } catch {
+            return [];
+        }
+    }));
+    return [...new Set(lists.flat())];
+}
+
 /** @returns {Promise<string>} prompt_id */
 export async function submit(host, workflow, signal) {
     const res = await req(`${trim(host)}/prompt`, {

@@ -1,7 +1,7 @@
 import { MODULE, TOOLS, outfitsAt, applyToolCalls, normalizeTags, suggestTags } from "./state.js";
 import { defaults, getSettings, DEFAULT_SYSTEM_PROMPT } from "./settings.js";
 import { callTools, listModels } from "./llm.js";
-import { systemStats } from "./comfy.js";
+import { systemStats, listCheckpoints } from "./comfy.js";
 import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage } from "./tracker.js";
 
 const ctx = () => SillyTavern.getContext();
@@ -21,6 +21,12 @@ const FIELDS = [
     ["#comfystate_comfy_host", "comfy_host", "text"],
     ["#comfystate_comfy_timeout_ms", "comfy_timeout_ms", "int"],
     ["#comfystate_workflow", "workflow", "text"],
+    ["#comfystate_checkpoint", "checkpoint", "text"],
+    ["#comfystate_steps", "steps", "int"],
+    ["#comfystate_cfg", "cfg", "float"],
+    ["#comfystate_sampler", "sampler", "text"],
+    ["#comfystate_scheduler", "scheduler", "text"],
+    ["#comfystate_denoise", "denoise", "float"],
     ["#comfystate_prepend_prompt", "prepend_prompt", "text"],
     ["#comfystate_negative_prompt", "negative_prompt", "text"],
 ];
@@ -35,6 +41,7 @@ function bindFields() {
         $el.on(kind === "checkbox" || kind === "select" ? "change" : "input", function () {
             if (kind === "checkbox") s[key] = this.checked;
             else if (kind === "int") s[key] = Number.parseInt(this.value, 10) || defaults[key];
+            else if (kind === "float") s[key] = Number.parseFloat(this.value) || defaults[key];
             else s[key] = this.value;
             ctx().saveSettingsDebounced();
         });
@@ -90,10 +97,26 @@ async function testTools() {
     }
 }
 
+/** Fills the model picker from ComfyUI; returns the filenames (empty when unreachable). */
+async function refreshCheckpoints() {
+    const models = await listCheckpoints(getSettings().comfy_host);
+    $("#comfystate_checkpoint_list").empty().append(
+        $("<option value=''>").text(models.length ? `Pick a model from ComfyUI (${models.length})` : "No models from ComfyUI (press Test)"),
+        models.map((m) => $("<option>").val(m).text(m)),
+    );
+    return models;
+}
+
 async function testComfy() {
+    const s = getSettings();
     try {
-        const stats = await systemStats(getSettings().comfy_host);
-        toastr.success(`ComfyUI ${stats.system?.comfyui_version ?? ""} reachable.`, "ComfyState");
+        const [stats, models] = await Promise.all([systemStats(s.comfy_host), refreshCheckpoints()]);
+        const text = `ComfyUI ${stats.system?.comfyui_version ?? ""} reachable, ${models.length} models.`;
+        if (models.length && !models.includes(s.checkpoint)) {
+            toastr.warning(`${text} The Checkpoint setting "${s.checkpoint}" is not one of them.`, "ComfyState");
+        } else {
+            toastr.success(text, "ComfyState");
+        }
     } catch (err) {
         toastr.error(err.message, "ComfyState");
     }
@@ -223,6 +246,12 @@ export async function initUI() {
     $("#comfystate_check_key").on("click", checkKey);
     $("#comfystate_test_tools").on("click", testTools);
     $("#comfystate_test_comfy").on("click", testComfy);
+    // A picker, not a second copy of the setting: the text field stays the one source.
+    $("#comfystate_checkpoint_list").on("change", function () {
+        if (this.value) setField("#comfystate_checkpoint", this.value);
+        this.value = "";
+    });
+    refreshCheckpoints(); // not awaited: an offline ComfyUI must not hold up the panel
     $("#comfystate_restore_prompt").on("click", () => setField("#comfystate_system_prompt", DEFAULT_SYSTEM_PROMPT));
     $("#comfystate_load_workflow").on("click", async () => {
         try {

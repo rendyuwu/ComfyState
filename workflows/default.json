@@ -1,7 +1,7 @@
 {
   "1": {
     "inputs": {
-      "ckpt_name": "sd_xl_base_1.0.safetensors"
+      "ckpt_name": "{{CHECKPOINT}}"
     },
     "class_type": "CheckpointLoaderSimple",
     "_meta": {
@@ -48,11 +48,11 @@
   "5": {
     "inputs": {
       "seed": "{{SEED}}",
-      "steps": 28,
-      "cfg": 6,
-      "sampler_name": "euler_ancestral",
-      "scheduler": "normal",
-      "denoise": 1.0,
+      "steps": "{{STEPS}}",
+      "cfg": "{{CFG}}",
+      "sampler_name": "{{SAMPLER}}",
+      "scheduler": "{{SCHEDULER}}",
+      "denoise": "{{DENOISE}}",
       "model": [
         "1",
         0

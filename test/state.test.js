@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
-  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, normalizeTags, suggestTags,
+  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, normalizeTags, suggestTags, workflowValues,
 } from "../src/state.js";
+import { defaults } from "../src/settings.js";
 
 const quiet = (fn) => { const w = console.warn; console.warn = () => {}; try { return fn(); } finally { console.warn = w; } };
 const apply = (calls, ctx) => quiet(() => applyToolCalls(calls, { npcs: {}, messageText: "", seedText: "", known: null, ...ctx }));
@@ -122,4 +124,14 @@ test("14. recorded reply: appearance normalized, outfit kept, empty outfit rejec
   assert.deepEqual(r.npcAdds, [{ key: "elena", name: "Elena", appearance: "1girl, long hair, braid, freckles" }]);
   assert.deepEqual(r.ops, [{ name: "elena", outfit: "green sundress, leather sandals" }]);
   assert.deepEqual(r.rejected.map((x) => x.tool), ["set_outfit"]);
+});
+
+test("15. bundled workflow: every ComfyInject placeholder is filled, numbers stay numbers", () => {
+  const wf = JSON.parse(readFileSync(new URL("../workflows/default.json", import.meta.url), "utf8"));
+  const s = { ...defaults, checkpoint: "anima.safetensors", steps: 12, cfg: 1.5, sampler: "euler", scheduler: "simple", denoise: 0.8 };
+  const out = fillWorkflow(wf, workflowValues(s, { positive: "1girl", width: 832, height: 1216, seed: 7 }));
+  assert.doesNotMatch(JSON.stringify(out), /\{\{/);
+  assert.equal(out[1].inputs.ckpt_name, "anima.safetensors");
+  const { steps, cfg, sampler_name, scheduler, denoise, seed } = out[5].inputs;
+  assert.deepEqual({ steps, cfg, sampler_name, scheduler, denoise, seed }, { steps: 12, cfg: 1.5, sampler_name: "euler", scheduler: "simple", denoise: 0.8, seed: 7 });
 });

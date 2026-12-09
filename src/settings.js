@@ -25,6 +25,12 @@ export const defaults = {
     comfy_host: "http://127.0.0.1:8188",
     comfy_timeout_ms: 300000,
     workflow: "",
+    checkpoint: "sd_xl_base_1.0.safetensors",
+    steps: 28,
+    cfg: 6,
+    sampler: "euler_ancestral",
+    scheduler: "normal",
+    denoise: 1,
     prepend_prompt: "",
     negative_prompt: "",
 };

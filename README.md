@@ -45,14 +45,19 @@ Images are downscaled to at most 1280 px, re-encoded as WebP and uploaded into S
 
 ### Workflows
 
-The bundled `workflows/default.json` is a plain SDXL text-to-image graph. Its checkpoint, steps, CFG, sampler and scheduler are written directly in the file. To use another workflow, export it from ComfyUI with **Save (API Format)**, put these placeholders where the values go (in quotes), and paste the JSON into the Workflow field:
+The bundled `workflows/default.json` is a plain SDXL text-to-image graph. Its checkpoint, steps, CFG, sampler, scheduler and denoise come from the settings panel. To use another workflow, export it from ComfyUI with **Save (API Format)**, put these placeholders where the values go (in quotes), and paste the JSON into the Workflow field. They are the same placeholders ComfyInject uses, so a ComfyInject workflow works as is.
 
 | Placeholder | Value |
 |---|---|
+| `"{{CHECKPOINT}}"` | Checkpoint / model file setting (string); any loader that takes a filename, e.g. `UNETLoader`. The picker under the field lists ComfyUI's `models/checkpoints` and `models/diffusion_models`; **Test** reloads it |
 | `"{{POSITIVE_PROMPT}}"` | assembled prompt (string) |
 | `"{{NEGATIVE_PROMPT}}"` | negative prompt setting (string) |
 | `"{{WIDTH}}"`, `"{{HEIGHT}}"` | 832×1216, 1024×1024 or 1216×832 (numbers) |
 | `"{{SEED}}"` | random seed (number) |
+| `"{{STEPS}}"`, `"{{CFG}}"`, `"{{DENOISE}}"` | settings (numbers) |
+| `"{{SAMPLER}}"`, `"{{SCHEDULER}}"` | settings (strings) |
+
+A placeholder may appear in several nodes; every copy gets the same value. Placeholders the workflow doesn't use are ignored.
 
 **Load default workflow** fills the field with the bundled graph as a starting point.
 
@@ -88,7 +93,7 @@ If the file is missing, tracking still works; tags are just not singularised or 
 
 ## Development
 
-No build step. Tests cover the pure logic in `src/state.js`:
+No build step. Tests cover the pure logic in `src/state.js` and the ComfyUI model list:
 
 ```
 node --test

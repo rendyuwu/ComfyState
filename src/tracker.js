@@ -1,4 +1,4 @@
-import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow } from "./state.js";
+import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, workflowValues } from "./state.js";
 import { getSettings } from "./settings.js";
 import { callTools } from "./llm.js";
 import { makeQueue, render, SIZES } from "./comfy.js";
@@ -168,9 +168,7 @@ function enqueueImage(msg, { characters, scene, ar }, runEpoch = epoch) {
         } catch (err) {
             throw new Error(`Workflow is not valid JSON: ${err.message}`);
         }
-        const workflow = fillWorkflow(template, {
-            POSITIVE_PROMPT: positive, NEGATIVE_PROMPT: s.negative_prompt, WIDTH: width, HEIGHT: height, SEED: seed,
-        });
+        const workflow = fillWorkflow(template, workflowValues(s, { positive, width, height, seed }));
         const url = await render(s, workflow, { signal });
 
         if (runEpoch !== epoch) return;

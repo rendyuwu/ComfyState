@@ -132,3 +132,10 @@ export function fillWorkflow(workflow, values) {
   for (const [k, v] of Object.entries(values)) s = s.split(`"{{${k}}}"`).join(JSON.stringify(v));
   return JSON.parse(s);
 }
+
+// ComfyInject's placeholder set, so its workflows paste in unchanged.
+export const workflowValues = (s, { positive, width, height, seed }) => ({
+  CHECKPOINT: s.checkpoint, POSITIVE_PROMPT: positive, NEGATIVE_PROMPT: s.negative_prompt,
+  WIDTH: width, HEIGHT: height, SEED: seed,
+  STEPS: s.steps, CFG: s.cfg, SAMPLER: s.sampler, SCHEDULER: s.scheduler, DENOISE: s.denoise,
+});

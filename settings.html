@@ -45,6 +45,19 @@
             <label for="comfystate_workflow">Workflow (API format JSON; empty = bundled default)</label>
             <textarea id="comfystate_workflow" class="text_pole textarea_compact" rows="4" placeholder="{ ... }"></textarea>
             <div id="comfystate_load_workflow" class="menu_button">Load default workflow</div>
+            <label for="comfystate_checkpoint">Checkpoint / model file</label>
+            <input id="comfystate_checkpoint" class="text_pole" type="text" placeholder="sd_xl_base_1.0.safetensors" />
+            <select id="comfystate_checkpoint_list" class="text_pole" title="models/checkpoints and models/diffusion_models in ComfyUI; Test reloads the list"></select>
+            <div class="flex-container flexGap5">
+                <label>Steps <input id="comfystate_steps" class="text_pole" type="number" min="1" /></label>
+                <label>CFG <input id="comfystate_cfg" class="text_pole" type="number" min="0" step="0.1" /></label>
+                <label>Denoise <input id="comfystate_denoise" class="text_pole" type="number" min="0" max="1" step="0.05" /></label>
+            </div>
+            <div class="flex-container flexGap5">
+                <label>Sampler <input id="comfystate_sampler" class="text_pole" type="text" placeholder="euler_ancestral" /></label>
+                <label>Scheduler <input id="comfystate_scheduler" class="text_pole" type="text" placeholder="normal" /></label>
+            </div>
+            <small>Used only where the workflow has the matching placeholder; values written into the workflow itself stay as they are.</small>
             <label for="comfystate_prepend_prompt">Prepend (quality tags)</label>
             <textarea id="comfystate_prepend_prompt" class="text_pole textarea_compact" rows="2"></textarea>
             <label for="comfystate_negative_prompt">Negative prompt</label>
