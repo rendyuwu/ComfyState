@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, normalizeTags, suggestTags,
+} from "../src/state.js";
+
+const quiet = (fn) => { const w = console.warn; console.warn = () => {}; try { return fn(); } finally { console.warn = w; } };
+const apply = (calls, ctx) => quiet(() => applyToolCalls(calls, { npcs: {}, messageText: "", seedText: "", known: null, ...ctx }));
+const msg = (date, p) => ({ send_date: date, extra: p && { [MODULE]: p } });
+
+test("1. fold ignores patches whose send_date does not match", () => {
+  const chat = [
+    msg("d1", { send_date: "d1", ops: [{ name: "anna", outfit: "red dress" }] }),
+    msg("d2", { send_date: "OLD", ops: [{ name: "anna", outfit: "stale" }, { name: "bob", outfit: "stale" }] }),
+  ];
+  assert.deepEqual(outfitsAt(chat, 1), { anna: "red dress" });
+  assert.deepEqual(outfitsAt(chat, 0), { anna: "red dress" });
+  assert.deepEqual(outfitsAt(chat, -1), {});
+});
+
+test("2. user patch beats ops in the same message", () => {
+  const chat = [msg("d", { send_date: "d", ops: [{ name: "anna", outfit: "llm" }], user: [{ name: "anna", outfit: "manual" }] })];
+  assert.equal(outfitsAt(chat, 0).anna, "manual");
+});
+
+const anna = { name: "Anna", appearance: "silver locket pendant", lora: "", blocked: false };
+
+test("3. evidence: not from NPC STATE, case/space/quote tolerant, ellipsis pieces all must match", () => {
+  const messageText = "Anna slips into a Wool Coat.  The rain   falls hard. She smiles.";
+  const set = (evidence) => apply([{ name: "set_outfit", input: { name: "Anna", outfit: "wool coat", evidence } }], { npcs: { anna }, messageText });
+  assert.equal(set("silver locket pendant").ops.length, 0); // only in NPC STATE
+  assert.equal(set('"ANNA slips into a wool  coat"').ops.length, 1);
+  assert.equal(set("Anna slips into a wool coat... the rain falls hard").ops.length, 1);
+  assert.equal(set("Anna slips into a wool coat… the rain falls hard").ops.length, 1);
+  assert.equal(set("Anna slips into a wool coat... the dragon roars").ops.length, 0);
+  assert.equal(set("a made up sentence... the rain falls hard").ops.length, 0);
+  assert.equal(set("... ab").ops.length, 0); // no piece >= 3 chars
+});
+
+test("4. add_npc may quote the card while seeding; set_outfit may not", () => {
+  const ctx = { npcs: { elena: { name: "Elena", appearance: "x", lora: "", blocked: false } }, messageText: "hello there", seedText: "Mira has green eyes" };
+  const add = apply([{ name: "add_npc", input: { name: "Mira", appearance: "green eyes", outfit: "apron", evidence: "Mira has green eyes" } }], ctx);
+  assert.equal(add.npcAdds.length, 1);
+  const set = apply([{ name: "set_outfit", input: { name: "Elena", outfit: "apron", evidence: "Mira has green eyes" } }], ctx);
+  assert.equal(set.ops.length, 0);
+});
+
+test("5. add_npc for an existing or blocked name is rejected and changes nothing", () => {
+  const npcs = { anna, bob: { name: "Bob", appearance: "x", lora: "", blocked: true } };
+  const snapshot = structuredClone(npcs);
+  const add = (name) => ({ name: "add_npc", input: { name, appearance: "1girl", outfit: "dress", evidence: "they arrive" } });
+  const r = apply([add("ANNA"), add("Bob")], { npcs, messageText: "they arrive" });
+  assert.deepEqual([r.npcAdds, r.ops], [[], []]);
+  assert.equal(r.rejected.length, 2);
+  assert.deepEqual(npcs, snapshot);
+});
+
+test("6. add_npc then set_outfit for the same name: both applied in order", () => {
+  const r = apply([
+    { name: "add_npc", input: { name: "Mira", appearance: "1girl", outfit: "apron", evidence: "mira wears a sundress" } },
+    { name: "set_outfit", input: { name: "mira", outfit: "sundress", evidence: "Mira wears a sundress" } },
+  ], { messageText: "Mira wears a sundress" });
+  assert.deepEqual(r.npcAdds, [{ key: "mira", name: "Mira", appearance: "1girl" }]);
+  assert.deepEqual(r.ops, [{ name: "mira", outfit: "apron" }, { name: "mira", outfit: "sundress" }]);
+  assert.deepEqual(r.rejected, []);
+});
+
+test("7. generate_image drops unknown/blocked names, ignores a second call", () => {
+  const npcs = { anna, bob: { name: "Bob", appearance: "x", lora: "", blocked: true } };
+  const r = apply([
+    { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], scene: "standing, smile", ar: "bogus" } },
+    { name: "generate_image", input: { characters: ["Anna"], scene: "second", ar: "square" } },
+  ], { npcs });
+  assert.deepEqual(r.image, { characters: ["anna"], scene: "standing, smile", ar: "portrait" });
+  assert.equal(apply([{ name: "generate_image", input: { characters: [], scene: "_" } }]).image, null);
+  assert.equal(apply([{ name: "set_outfit", input: { name: "constructor", outfit: "x", evidence: "constructor" } }], { messageText: "constructor" }).ops.length, 0);
+});
+
+test("8. buildPositivePrompt order and no doubled commas", () => {
+  const npcs = { anna: { lora: "", appearance: "1girl" }, bob: { lora: "<lora:b:1>", appearance: "1boy" } };
+  assert.equal(buildPositivePrompt("masterpiece", ["anna", "bob"], npcs, { anna: "dress" }, "smile"),
+    "masterpiece, 1girl, dress, <lora:b:1>, 1boy, smile");
+  assert.equal(buildPositivePrompt("", ["anna"], npcs, {}, ""), "1girl");
+});
+
+test("9. fillWorkflow: numbers stay numbers, awkward prompts survive", () => {
+  const wf = { 1: { inputs: { width: "{{WIDTH}}", seed: "{{SEED}}", text: "{{POSITIVE}}", keep: "x" } } };
+  const prompt = `say "hi" \\ $& $' done`;
+  const out = fillWorkflow(wf, { WIDTH: 832, SEED: 123, POSITIVE: prompt });
+  assert.deepEqual(out, { 1: { inputs: { width: 832, seed: 123, text: prompt, keep: "x" } } });
+});
+
+test("10. normalizeTags: underscores, case, whitespace, dedupe", () => {
+  assert.equal(normalizeTags("Long_Hair,  long hair, BLUE EYES", null), "long hair, blue eyes");
+});
+
+const known = new Set(["braid", "glass", "glasses", "horse", "thighhighs", "pony"]);
+
+test("11. singular forms: first known candidate; known tags untouched", () => {
+  assert.equal(normalizeTags("braids, horses, glasses, thighhighs, ponies", known), "braid, horse, glasses, thighhighs, pony");
+});
+
+test("12. unknown tags are kept; no singularising without a tag list", () => {
+  assert.equal(normalizeTags("green sundress, braids", known), "green sundress, braid");
+  assert.equal(normalizeTags("braids", null), "braids");
+});
+
+test("13. suggestTags: core word, no parentheses, ranked, limited", () => {
+  const fixture = new Set(["long hair", "silver trim", "hair (object)", "short hair", "black hair", "blonde hair", "brown hair", "blue hair", "hair ornament"]);
+  assert.deepEqual(suggestTags("silver hair", fixture), ["long hair", "short hair", "black hair", "blonde hair", "brown hair"]);
+  assert.deepEqual(suggestTags("qqqq", fixture), []);
+  assert.deepEqual(suggestTags("long hair", new Set(["short hair", "long hair", "hair"])), ["long hair", "short hair", "hair"]);
+});
+
+test("14. recorded reply: appearance normalized, outfit kept, empty outfit rejected", () => {
+  const known = new Set(["1girl", "long hair", "braid", "freckles"]);
+  const messageText = "Elena wore a green sundress and leather sandals. Then she took it all off.";
+  const r = apply([
+    { name: "add_npc", input: { name: "Elena", appearance: "1girl, long hair, braids, freckles", outfit: "green sundress, leather sandals", evidence: "Elena wore a green sundress" } },
+    { name: "set_outfit", input: { name: "Elena", outfit: "_, ,", evidence: "she took it all off" } },
+  ], { messageText, known });
+  assert.deepEqual(r.npcAdds, [{ key: "elena", name: "Elena", appearance: "1girl, long hair, braid, freckles" }]);
+  assert.deepEqual(r.ops, [{ name: "elena", outfit: "green sundress, leather sandals" }]);
+  assert.deepEqual(r.rejected.map((x) => x.tool), ["set_outfit"]);
+});
