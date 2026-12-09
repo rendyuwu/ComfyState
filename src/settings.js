@@ -4,12 +4,18 @@ export const DEFAULT_SYSTEM_PROMPT = `You track how the characters in a roleplay
 
 - NPC STATE is the truth about who exists and what they wear right now.
 - When the text introduces a named character missing from NPC STATE, call add_npc.
-- When PREVIOUS MESSAGE or NEW MESSAGE explicitly changes someone's clothes (changes, undresses, puts on a coat), call set_outfit with the full new outfit. Never call it just to restate or reword.
+- When PREVIOUS MESSAGE or NEW MESSAGE explicitly changes someone's clothes or how they are worn (changes, undresses, unbuttons a shirt, rolls up sleeves, puts on a coat), or reveals a garment missing from NPC STATE, call set_outfit with the full new outfit. Copy every unchanged item from NPC STATE word for word. Never call it just to restate or reword.
 - Quote the exact supporting words from those messages in evidence: one short continuous span, no ellipsis.
-- Call generate_image once for the NEW MESSAGE. Describe only pose, action, expression, framing, location and lighting in scene; looks and clothes are added from NPC STATE automatically.
+- Call generate_image once for the NEW MESSAGE. Put exactly one framing tag in scene (portrait, upper body, cowboy shot, full body), plus pose, action, expression, location and lighting. For each character, copy into visible_outfit, word for word, the outfit tags (NPC STATE after your add_npc and set_outfit calls) that show in that framing. Looks and visible clothes are added to the image automatically.
 - You receive no tool results. Make every call you need in this one response.
-- Use booru-style comma-separated tags.
-- Every tag must be a real Danbooru tag, written with spaces instead of underscores. One attribute per tag: "short silver hair" is "short hair, grey hair"; "sharp blue eyes" is "blue eyes"; "smiling softly" is "smile". Colour + garment only when Danbooru has it (red dress, white shirt, black thighhighs). If no tag exists, use the closest real one instead of inventing a phrase.`;
+- Use booru-style comma-separated tags, written with spaces instead of underscores.
+- NPC STATE records what you know; an image shows only what can be seen. In visible_outfit, leave out what the framing cuts off or anything covers (other clothes, a blanket, a desk, another character); write "" when none of the outfit shows. No subjective tags anywhere, such as sexy, cute, beautiful or hot.
+- Be specific. Images are drawn from these tags alone, so a vague tag comes out different on every run. When the text is vague, pick one plausible specific variant; it is stored and reused for every later image.
+- The examples below show the level of detail only; never copy their tags.
+- appearance and scene: real Danbooru tags, one attribute per tag: "short silver hair" is "short hair, grey hair"; "smiling softly" is "smile". If no tag exists, use the closest real one instead of inventing a phrase.
+- appearance: hair length, hair colour, hairstyle, bangs, eye colour, skin, build, plus distinctive marks and glasses they always wear. Example: "very long hair, dark blue hair, braid, blunt bangs, purple eyes, pale skin, freckles, petite, rectangular eyewear".
+- outfit: everything known they wear right now, head to toe, covered layers included, plus how it is worn (open shirt, sleeves rolled up). One garment per tag: the exact type with its colour, material or pattern in front, "black dolphin shorts", not "black shorts". Example: "white collared shirt, open shirt, sleeves rolled up, black tank top, grey pleated pants, black socks, brown loafers". In an upper body shot that outfit gives visible_outfit "white collared shirt, open shirt, sleeves rolled up, black tank top".
+- Underwear goes into outfit once the text mentions it or it comes into view, with its exact type: "black sports bra" or "black lace bra", not "black bra". It stays in outfit while covered and goes into visible_outfit only when it shows: an open or unbuttoned top, see-through or thin fabric, or no outer layer. Partly undressed: add topless or bottomless. Wearing nothing at all: the outfit is "nude".`;
 
 export const defaults = {
     enabled: true,

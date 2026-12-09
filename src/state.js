@@ -4,25 +4,29 @@ export const MODULE = "comfystate";
 
 export const npcKey = (name) => String(name).trim().toLowerCase();
 
+const OUTFIT = "Comma-separated tags for everything known they wear right now, head to toe, covered layers included; underwear once the text mentions it or it comes into view; topless or bottomless when partly undressed; \"nude\" when wearing nothing. One garment per tag: exact type with colour, material or pattern, e.g. \"black dolphin shorts\", not \"black shorts\".";
+
 export const TOOLS = [
   { name: "add_npc",
     description: "Register a character who appears in the story and is not in NPC STATE yet. Only named or recurring characters.",
     input_schema: { type: "object", required: ["name", "appearance", "outfit", "evidence"], properties: {
       name: { type: "string" },
-      appearance: { type: "string", description: "Comma-separated booru tags for permanent looks only: body, face, hair colour/length/style, eyes, skin. NEVER clothing." },
-      outfit: { type: "string", description: "Comma-separated tags for what they wear right now." },
+      appearance: { type: "string", description: "Comma-separated Danbooru tags for permanent looks only, as specific as possible: hair length, hair colour, hairstyle, bangs, eye colour, skin, build, distinctive marks, glasses always worn. NEVER clothing or subjective tags." },
+      outfit: { type: "string", description: OUTFIT },
       evidence: { type: "string", description: "Short exact quote from the provided text that supports this. One continuous span, no ellipsis." } } } },
   { name: "set_outfit",
-    description: "Call ONLY when PREVIOUS MESSAGE or NEW MESSAGE explicitly changes what a character in NPC STATE is wearing. Replace the whole outfit.",
+    description: "Call ONLY when PREVIOUS MESSAGE or NEW MESSAGE explicitly changes what a character in NPC STATE is wearing or how it is worn, or reveals a garment missing from their outfit. Replace the whole outfit; copy unchanged items from NPC STATE word for word.",
     input_schema: { type: "object", required: ["name", "outfit", "evidence"], properties: {
-      name: { type: "string" }, outfit: { type: "string" },
+      name: { type: "string" }, outfit: { type: "string", description: OUTFIT },
       evidence: { type: "string", description: "Short exact quote from PREVIOUS MESSAGE or NEW MESSAGE describing the change. One continuous span, no ellipsis." } } } },
   { name: "generate_image",
     description: "Illustrate the NEW MESSAGE. Call at most once.",
     input_schema: { type: "object", required: ["characters", "scene"], properties: {
-      characters: { type: "array", items: { type: "string" }, description: "Names from NPC STATE visible in the image." },
-      scene: { type: "string", description: "Comma-separated tags: pose, action, expression, camera framing, location, lighting. NEVER hair, eyes, body or clothing." },
-      ar: { type: "string", enum: ["portrait", "square", "landscape"] } } } },
+      characters: { type: "array", description: "Characters from NPC STATE or your add_npc calls who are visible in the image.", items: { type: "object", required: ["name", "visible_outfit"], properties: {
+        name: { type: "string" },
+        visible_outfit: { type: "string", description: "Tags copied word for word from this character's outfit (NPC STATE after your add_npc and set_outfit calls) that show in this framing. Leave out what the framing cuts off or anything covers (other clothes, a blanket, a desk, another character). \"\" when none of it shows." } } } },
+      scene: { type: "string", description: "Comma-separated tags: exactly one framing tag (portrait, upper body, cowboy shot, full body), then pose, action, expression, location, lighting. NEVER looks (hair, eyes, body shape), clothing or subjective tags." },
+      ar: { type: "string", enum: ["portrait", "square", "landscape"], description: "Image shape: portrait = tall, landscape = wide. Not the framing." } } } },
 ];
 
 // uptoIndex inclusive. A patch whose send_date differs from its message's is stale (swipe/continue).
@@ -77,7 +81,7 @@ function hasEvidence(evidence, source) {
 
 const AR = ["portrait", "square", "landscape"];
 
-export function applyToolCalls(calls, { npcs, messageText, seedText, known }) {
+export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, known }) {
   const cur = Object.assign(Object.create(null), npcs); // no prototype keys like "constructor"
   const npcAdds = [], ops = [], rejected = [];
   let image = null, imageSeen = false;
@@ -114,9 +118,27 @@ export function applyToolCalls(calls, { npcs, messageText, seedText, known }) {
       imageSeen = true;
       const scene = normalizeTags(input.scene, known);
       if (!scene) { reject(tool, input, "empty scene"); continue; }
-      const characters = [...new Set((Array.isArray(input.characters) ? input.characters : []).map(npcKey).filter(usable))];
-      image = { characters, scene, ar: AR.includes(input.ar) ? input.ar : "portrait" };
+      const characters = [], visible = {};
+      for (const c of Array.isArray(input.characters) ? input.characters : []) {
+        const k = npcKey(c?.name ?? c);
+        if (!usable(k) || characters.includes(k)) continue;
+        characters.push(k);
+        // "" = no clothes in the image; no field = unknown, the image is skipped at render.
+        if (typeof c?.visible_outfit === "string") visible[k] = normalizeTags(c.visible_outfit, known);
+        else reject(tool, c, `no visible_outfit for ${k}`);
+      }
+      image = { characters, visible, scene, ar: AR.includes(input.ar) ? input.ar : "portrait" };
     } else reject(tool, input, "unknown tool");
+  }
+  // visible_outfit may only pick from the outfit as of this response; unknown tags are reported (dropped at render).
+  if (image) {
+    const now = Object.assign(Object.create(null), outfits);
+    for (const op of ops) now[op.name] = op.outfit;
+    for (const [k, tags] of Object.entries(image.visible)) {
+      const have = new Set(normalizeTags(now[k], known).split(", "));
+      const missing = tags.split(", ").filter((t) => t && !have.has(t));
+      if (missing.length) reject("generate_image", { name: k, visible_outfit: tags }, `not in ${k}'s outfit: ${missing.join(", ")}`);
+    }
   }
   return { npcAdds, ops, image, rejected };
 }
@@ -124,6 +146,16 @@ export function applyToolCalls(calls, { npcs, messageText, seedText, known }) {
 export function buildPositivePrompt(prepend, characters, npcs, outfits, scene) {
   return [prepend, ...characters.map((k) => [npcs[k].lora, npcs[k].appearance, outfits[k]].filter(Boolean).join(", ")), scene]
     .filter(Boolean).join(", ");
+}
+
+// The outfit's own tags (wording, order) that `visible` lists; "" lists nothing.
+// null when there is no list or nothing listed is in the outfit: what shows is unknown.
+export function visibleOutfit(outfit, visible, known) {
+  if (visible === "") return "";
+  if (typeof visible !== "string") return null;
+  const keep = new Set(visible.split(", "));
+  const tags = String(outfit ?? "").split(",").map((t) => t.trim()).filter((t) => keep.has(normalizeTags(t, known)));
+  return tags.length ? tags.join(", ") : null;
 }
 
 // split/join, not String.replace: replace would read "$&" in a prompt as a pattern.

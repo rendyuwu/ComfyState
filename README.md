@@ -6,9 +6,9 @@ After every bot message a separate, cheap "tracker" LLM receives the current NPC
 
 - `add_npc`: a new named character, with permanent looks (hair, eyes, body) and their current outfit.
 - `set_outfit`: someone explicitly changed clothes. Each call must quote the message as evidence; calls whose quote is not in the text are rejected.
-- `generate_image`: who is visible plus a scene (pose, framing, location, lighting).
+- `generate_image`: who is visible, which of their outfit tags show in this shot, and a scene (framing, pose, location, lighting).
 
-The image prompt is assembled by code: `prepend, (lora, appearance, outfit) per character, scene`. The LLM never writes hair colour or clothing into an image prompt, so looks stay consistent across the chat.
+The image prompt is assembled by code: `prepend, (lora, appearance, visible outfit) per character, scene`. The visible outfit is the stored outfit cut down to the tags the LLM listed for this shot, in the stored wording; an empty list means no clothes show. When a character has no list, or nothing listed is in their outfit, the image is skipped with a warning; Re-run asks again. The LLM never writes hair colour or clothing into an image prompt, so looks stay consistent across the chat.
 
 Outfits are stored as a small patch on each message, so swipes, deleted messages, branches and Continue all give the right state automatically. Images go into the message's built-in gallery (`extra.media`), so ST's image swipes work as usual.
 
@@ -21,7 +21,7 @@ Extensions → Install extension → paste this repository's URL. Or clone it in
 Any endpoint that speaks the Anthropic Messages API with tools (`POST /v1/messages`). The endpoint field accepts `https://host`, `https://host/v1` or the full `.../v1/messages` URL. Messages are tracked once an endpoint and a model are set.
 
 - **Check key** lists the endpoint's models (fills the model field's suggestions).
-- **Test tools** sends one built-in seeding example and passes when a single response contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote checks out. Some models or gateways only make one tool call per response; those don't work with this extension.
+- **Test tools** sends one built-in seeding example and passes when a single response contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote and visible outfit checks out. Some models or gateways only make one tool call per response; those don't work with this extension.
 - Thinking is disabled by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Turn the option off only if the endpoint rejects the field.
 - The API key is stored **in plain text** in SillyTavern's `settings.json`. Use a key with a spending limit.
 
@@ -73,7 +73,7 @@ The settings panel lists the NPCs of the open chat: appearance, current outfit a
 - Deleting an NPC blocks the name: the tracker will not add it again in this chat.
 - Tags that are not Danbooru general tags are flagged, with a few suggestions to click. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
 
-Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps your outfit edits for that message) and **New image** (same characters and scene with a new seed and the outfits as of that message, no LLM call).
+Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps your outfit edits for that message) and **New image** (same characters, visible outfit items and scene with a new seed and the outfits as of that message, no LLM call).
 
 ## Known interactions
 

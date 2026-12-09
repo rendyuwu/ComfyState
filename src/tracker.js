@@ -1,4 +1,4 @@
-import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, workflowValues } from "./state.js";
+import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, workflowValues } from "./state.js";
 import { getSettings } from "./settings.js";
 import { callTools } from "./llm.js";
 import { makeQueue, render, SIZES } from "./comfy.js";
@@ -117,7 +117,7 @@ async function track(msg, sendDate, runEpoch, { image }) {
 
     const messageText = [prev?.mes, mes].filter(Boolean).join("\n");
     const seedText = seed ? `${seed.card}\n${seed.persona}` : "";
-    const result = applyToolCalls(calls, { npcs, messageText, seedText, known });
+    const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
     for (const add of result.npcAdds) {
         npcs[add.key] = { name: add.name, appearance: add.appearance, lora: "", blocked: false };
     }
@@ -147,18 +147,33 @@ function enqueueTrack(msg, opts) {
 }
 
 /** Renders one image for the message and attaches it the way the built-in SD extension does. */
-function enqueueImage(msg, { characters, scene, ar }, runEpoch = epoch) {
+function enqueueImage(msg, { characters, visible, scene, ar }, runEpoch = epoch) {
     const sendDate = msg.send_date;
     comfyQueue(async () => {
         if (runEpoch !== epoch) return;
         const { signal } = controller;
         const s = getSettings();
+        const known = await knownTags();
         let index = locate(msg, sendDate);
         if (index < 0) return;
 
         const npcs = getNpcs();
         const chars = characters.filter((k) => npcs[k] && !npcs[k].blocked);
-        const positive = buildPositivePrompt(s.prepend_prompt, chars, npcs, outfitsAt(ctx().chat, index), scene);
+        const outfits = outfitsAt(ctx().chat, index);
+        // Images made before visible outfits existed have no `visible`: their outfits were already visible-only.
+        if (visible) {
+            const unknown = [];
+            for (const k of chars) {
+                const shown = visibleOutfit(outfits[k], visible[k], known);
+                if (shown === null) unknown.push(npcs[k].name);
+                else outfits[k] = shown;
+            }
+            if (unknown.length) {
+                toastr.warning(`No usable visible outfit for ${unknown.join(", ")}; image skipped. Use Re-run.`, "ComfyState");
+                return;
+            }
+        }
+        const positive = buildPositivePrompt(s.prepend_prompt, chars, npcs, outfits, scene);
         const [width, height] = SIZES[ar] ?? SIZES.portrait;
         const seed = Math.floor(Math.random() * 2 ** 32);
         const text = s.workflow.trim() || (await loadDefaultWorkflowText());
@@ -181,7 +196,7 @@ function enqueueImage(msg, { characters, scene, ar }, runEpoch = epoch) {
         extra.inline_image = !(extra.media.length && !extra.inline_image);
         extra.media.push({
             url, type: "image", source: "generated", title: positive,
-            [MODULE]: { characters: chars, scene, ar, seed },
+            [MODULE]: { characters: chars, visible, scene, ar, seed },
         });
         extra.media_index = extra.media.length - 1;
         c.appendMediaToMessage(msg, $(`#chat .mes[mesid="${index}"]`));
@@ -201,7 +216,7 @@ export function rerun(index) {
     if (message) enqueueTrack(message, { image: "rerun" });
 }
 
-/** New image button: no LLM; reuse the last image's characters/scene/ar with the outfits at that message. */
+/** New image button: no LLM; reuse the last image's characters/visible/scene/ar with the outfits at that message. */
 export function newImage(index) {
     const message = ctx().chat[index];
     const last = message?.extra?.media?.findLast((m) => m[MODULE])?.[MODULE];

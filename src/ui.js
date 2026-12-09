@@ -80,7 +80,7 @@ async function testTools() {
     try {
         const { calls, warning } = await callTools(s, { system: s.system_prompt, user, tools: TOOLS });
         const result = applyToolCalls(calls, {
-            npcs: {}, messageText: `${FIXTURE_PREV}\n${FIXTURE_NEW}`,
+            npcs: {}, outfits: {}, messageText: `${FIXTURE_PREV}\n${FIXTURE_NEW}`,
             seedText: `${FIXTURE_CARD}\n${FIXTURE_PERSONA}`, known: await knownTags(),
         });
         console.log("[ComfyState] Test tools:", { calls, result });

@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, fillWorkflow, normalizeTags, suggestTags, workflowValues,
+  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, normalizeTags, suggestTags, workflowValues,
 } from "../src/state.js";
 import { defaults } from "../src/settings.js";
 
 const quiet = (fn) => { const w = console.warn; console.warn = () => {}; try { return fn(); } finally { console.warn = w; } };
-const apply = (calls, ctx) => quiet(() => applyToolCalls(calls, { npcs: {}, messageText: "", seedText: "", known: null, ...ctx }));
+const apply = (calls, ctx) => quiet(() => applyToolCalls(calls, { npcs: {}, outfits: {}, messageText: "", seedText: "", known: null, ...ctx }));
 const msg = (date, p) => ({ send_date: date, extra: p && { [MODULE]: p } });
 
 test("1. fold ignores patches whose send_date does not match", () => {
@@ -73,7 +73,7 @@ test("7. generate_image drops unknown/blocked names, ignores a second call", () 
     { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], scene: "standing, smile", ar: "bogus" } },
     { name: "generate_image", input: { characters: ["Anna"], scene: "second", ar: "square" } },
   ], { npcs });
-  assert.deepEqual(r.image, { characters: ["anna"], scene: "standing, smile", ar: "portrait" });
+  assert.deepEqual(r.image, { characters: ["anna"], visible: {}, scene: "standing, smile", ar: "portrait" });
   assert.equal(apply([{ name: "generate_image", input: { characters: [], scene: "_" } }]).image, null);
   assert.equal(apply([{ name: "set_outfit", input: { name: "constructor", outfit: "x", evidence: "constructor" } }], { messageText: "constructor" }).ops.length, 0);
 });
@@ -134,4 +134,31 @@ test("15. bundled workflow: every ComfyInject placeholder is filled, numbers sta
   assert.equal(out[1].inputs.ckpt_name, "anima.safetensors");
   const { steps, cfg, sampler_name, scheduler, denoise, seed } = out[5].inputs;
   assert.deepEqual({ steps, cfg, sampler_name, scheduler, denoise, seed }, { steps: 12, cfg: 1.5, sampler_name: "euler", scheduler: "simple", denoise: 0.8, seed: 7 });
+});
+
+test("16. visible_outfit: normalized, checked against the outfit after this response's set_outfit", () => {
+  const r = apply([
+    { name: "set_outfit", input: { name: "Anna", outfit: "white shirt, open shirt, black lace bra, pleated skirt", evidence: "Anna unbuttons her shirt" } },
+    { name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit: "White_Shirt, open shirt, black lace bra, red scarf" }, "Anna"], scene: "upper body" } },
+  ], { npcs: { anna }, outfits: { anna: "white shirt, black lace bra, pleated skirt" }, messageText: "Anna unbuttons her shirt" });
+  assert.deepEqual(r.image.characters, ["anna"]);
+  assert.deepEqual(r.image.visible, { anna: "white shirt, open shirt, black lace bra, red scarf" });
+  assert.deepEqual(r.rejected.map((x) => x.reason), ["not in anna's outfit: red scarf"]);
+});
+
+test("17. visibleOutfit keeps stored wording and order; \"\" lists nothing; no list or no match is null", () => {
+  const outfit = "White_Shirt, black lace bra, pleated skirt, loafers";
+  assert.equal(visibleOutfit(outfit, "black lace bra, white shirt", null), "White_Shirt, black lace bra");
+  assert.equal(visibleOutfit(outfit, "", null), "");
+  assert.equal(visibleOutfit(outfit, undefined, null), null);
+  assert.equal(visibleOutfit(outfit, "red scarf", null), null);
+});
+
+test("18. visible_outfit \"\" is no error; a missing field is reported", () => {
+  const npcs = { anna, bob: { name: "Bob", appearance: "1boy", lora: "", blocked: false } };
+  const r = apply([{ name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit: "" }, { name: "Bob" }], scene: "upper body" } }],
+    { npcs, outfits: { anna: "white shirt", bob: "grey hoodie" } });
+  assert.deepEqual(r.image.characters, ["anna", "bob"]);
+  assert.deepEqual(r.image.visible, { anna: "" });
+  assert.deepEqual(r.rejected.map((x) => x.reason), ["no visible_outfit for bob"]);
 });
