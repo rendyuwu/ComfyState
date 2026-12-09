@@ -41,41 +41,30 @@ export function getNpcs() {
     return (metadata[MODULE] ??= { npcs: {} }).npcs;
 }
 
-function findIndex(sendDate) {
-    return ctx().chat.findIndex((m) => m.send_date === sendDate);
-}
-
-function substitute(text) {
-    const c = ctx();
-    return typeof c.substituteParams === "function" ? c.substituteParams(text) : text;
+// By identity, not send_date alone: legacy (minute precision) and imported
+// chats share send_dates. A changed send_date means a swipe or continue.
+function locate(msg, sendDate) {
+    const index = ctx().chat.indexOf(msg);
+    return index >= 0 && msg.send_date === sendDate ? index : -1;
 }
 
 /** Card(s) and persona for the seeding pass, when no NPC is registered yet. */
 async function seedSources() {
     const c = ctx();
-    try {
-        if (c.groupId) await c.unshallowGroupMembers?.(c.groupId);
-        else if (c.characterId !== undefined) await c.unshallowCharacter?.(c.characterId);
-    } catch (err) {
-        console.warn("[ComfyState] Could not load the full card:", err);
-    }
-    let fields = {};
-    try {
-        fields = c.getCharacterCardFields?.() ?? {};
-    } catch { /* raw card below */ }
-    let card;
+    if (c.groupId) await c.unshallowGroupMembers(c.groupId);
+    else await c.unshallowCharacter(c.characterId);
+    const fields = c.getCharacterCardFields();
+    let card = fields.description.trim();
     if (c.groupId) {
         const group = c.groups.find((g) => g.id === c.groupId);
         card = (group?.members ?? [])
             .map((avatar) => c.characters.find((ch) => ch.avatar === avatar))
             .filter(Boolean)
-            .map((ch) => `### ${ch.name}\n${substitute(ch.description ?? "").trim()}`)
+            // {{char}} in a member's card means that member, not the current speaker.
+            .map((ch) => `### ${ch.name}\n${c.substituteParams(ch.description ?? "", { name2Override: ch.name }).trim()}`)
             .join("\n\n");
-    } else {
-        card = fields.description?.trim() || substitute(c.characters[c.characterId]?.description ?? "").trim();
     }
-    const persona = fields.persona?.trim() || substitute(c.powerUserSettings?.persona_description ?? "").trim();
-    return { card, persona };
+    return { card, persona: fields.persona.trim() };
 }
 
 function buildUserBlock({ npcs, outfits, seed, prev, msg }) {
@@ -90,37 +79,37 @@ function buildUserBlock({ npcs, outfits, seed, prev, msg }) {
 }
 
 /**
- * One tracker run for the message with this send_date.
- * @param {{ image: "always" | "if-none" | "rerun" }} opts  "if-none" = continue path (no second image);
- *   "rerun" = Re-run button. Both carry user[] from the old patch whatever its stamp.
+ * One tracker run for `msg`, as it was when the run was queued (`sendDate`).
+ * @param {{ image: "always" | "if-none" | "rerun" }} opts  "if-none" = continue path: no second
+ *   image, and user[] is carried over from the pre-continue patch whatever its stamp.
  */
-async function track(sendDate, { image }) {
-    const runEpoch = epoch;
+async function track(msg, sendDate, runEpoch, { image }) {
     const { signal } = controller;
     const s = getSettings();
-    let c = ctx();
-    let index = findIndex(sendDate);
-    if (index < 0) return;
-    const msg = c.chat[index];
+    if (locate(msg, sendDate) < 0) return;
     const mes = msg.mes;
 
     const npcs = getNpcs();
-    const outfits = outfitsAt(c.chat, index - 1);
     const seed = Object.values(npcs).some((n) => !n.blocked) ? null : await seedSources();
+    if (runEpoch !== epoch) return;
+    let c = ctx();
+    let index = locate(msg, sendDate);
+    if (index < 0) return;
+    const outfits = outfitsAt(c.chat, index - 1);
     let prev = null;
     for (let i = index - 1; i >= 0 && !prev; i--) if (!c.chat[i].is_system && c.chat[i].mes) prev = c.chat[i];
 
     const user = buildUserBlock({ npcs, outfits, seed, prev, msg });
     const [known, { calls, warning }] = await Promise.all([
         knownTags(),
-        callTools(s, { system: substitute(s.system_prompt), user, tools: TOOLS, signal }),
+        callTools(s, { system: ctx().substituteParams(s.system_prompt), user, tools: TOOLS, signal }),
     ]);
 
     // The chat, the message or its text may have changed while the LLM ran.
     if (runEpoch !== epoch) return;
     c = ctx();
-    index = findIndex(sendDate);
-    if (index < 0 || c.chat[index].mes !== mes) {
+    index = locate(msg, sendDate);
+    if (index < 0 || msg.mes !== mes) {
         console.warn("[ComfyState] Message changed while tracking; result dropped. Use Re-run.");
         return;
     }
@@ -128,43 +117,43 @@ async function track(sendDate, { image }) {
 
     const messageText = [prev?.mes, mes].filter(Boolean).join("\n");
     const seedText = seed ? `${seed.card}\n${seed.persona}` : "";
-    const freshNpcs = getNpcs();
-    const result = applyToolCalls(calls, { npcs: freshNpcs, messageText, seedText, known });
+    const result = applyToolCalls(calls, { npcs, messageText, seedText, known });
     for (const add of result.npcAdds) {
-        freshNpcs[add.key] = { name: add.name, appearance: add.appearance, lora: "", blocked: false };
+        npcs[add.key] = { name: add.name, appearance: add.appearance, lora: "", blocked: false };
     }
 
     // user[] belongs to the editor: keep it when the old patch is this version
-    // of the message, or when this is a continue/re-run of it.
-    const target = c.chat[index];
-    const old = target.extra?.[MODULE];
-    const keepUser = image === "if-none" || image === "rerun" || old?.send_date === target.send_date;
-    target.extra ??= {};
-    target.extra[MODULE] = { send_date: target.send_date, ops: result.ops, user: keepUser ? old?.user ?? [] : [] };
+    // of the message, or when this is a continue of it.
+    const old = msg.extra?.[MODULE];
+    const keepUser = image === "if-none" || old?.send_date === msg.send_date;
+    msg.extra ??= {};
+    msg.extra[MODULE] = { send_date: msg.send_date, ops: result.ops, user: keepUser ? old?.user ?? [] : [] };
     await c.saveChat();
+    if (runEpoch !== epoch) return;
     onChange();
 
     if (!result.image) {
         if (image === "rerun") toastr.info("The LLM did not ask for an image.", "ComfyState");
         return;
     }
-    if (image === "if-none" && target.extra.media?.length) return;
-    enqueueImage(sendDate, result.image);
+    if (image === "if-none" && msg.extra.media?.length) return;
+    enqueueImage(msg, result.image, runEpoch);
 }
 
-function enqueueTrack(sendDate, opts) {
+function enqueueTrack(msg, opts) {
     const runEpoch = epoch;
-    trackerQueue(() => (runEpoch === epoch ? track(sendDate, opts) : null)).catch((err) => fail(err, runEpoch));
+    const sendDate = msg.send_date;
+    trackerQueue(() => (runEpoch === epoch ? track(msg, sendDate, runEpoch, opts) : null)).catch((err) => fail(err, runEpoch));
 }
 
 /** Renders one image for the message and attaches it the way the built-in SD extension does. */
-export function enqueueImage(sendDate, { characters, scene, ar }) {
-    const runEpoch = epoch;
+function enqueueImage(msg, { characters, scene, ar }, runEpoch = epoch) {
+    const sendDate = msg.send_date;
     comfyQueue(async () => {
         if (runEpoch !== epoch) return;
         const { signal } = controller;
         const s = getSettings();
-        let index = findIndex(sendDate);
+        let index = locate(msg, sendDate);
         if (index < 0) return;
 
         const npcs = getNpcs();
@@ -172,9 +161,10 @@ export function enqueueImage(sendDate, { characters, scene, ar }) {
         const positive = buildPositivePrompt(s.prepend_prompt, chars, npcs, outfitsAt(ctx().chat, index), scene);
         const [width, height] = SIZES[ar] ?? SIZES.portrait;
         const seed = Math.floor(Math.random() * 2 ** 32);
+        const text = s.workflow.trim() || (await loadDefaultWorkflowText());
         let template;
         try {
-            template = JSON.parse(s.workflow.trim() || (await loadDefaultWorkflowText()));
+            template = JSON.parse(text);
         } catch (err) {
             throw new Error(`Workflow is not valid JSON: ${err.message}`);
         }
@@ -185,10 +175,9 @@ export function enqueueImage(sendDate, { characters, scene, ar }) {
 
         if (runEpoch !== epoch) return;
         const c = ctx();
-        index = findIndex(sendDate);
+        index = locate(msg, sendDate);
         if (index < 0) return;
-        const message = c.chat[index];
-        const extra = (message.extra ??= {});
+        const extra = (msg.extra ??= {});
         if (!Array.isArray(extra.media)) extra.media = [];
         if (!extra.media.length && !extra.media_display) extra.media_display = "gallery";
         extra.inline_image = !(extra.media.length && !extra.inline_image);
@@ -197,7 +186,7 @@ export function enqueueImage(sendDate, { characters, scene, ar }) {
             [MODULE]: { characters: chars, scene, ar, seed },
         });
         extra.media_index = extra.media.length - 1;
-        c.appendMediaToMessage(message, $(`#chat .mes[mesid="${index}"]`));
+        c.appendMediaToMessage(msg, $(`#chat .mes[mesid="${index}"]`));
         await c.saveChat();
     }).catch((err) => fail(err, runEpoch));
 }
@@ -208,13 +197,13 @@ function fail(err, runEpoch) {
     toastr.error(err.message, "ComfyState");
 }
 
-/** Re-run button: same path as continue, but always illustrates. */
+/** Re-run button: like continue, but always illustrates and honours the patch stamp for user[]. */
 export function rerun(index) {
-    const sendDate = ctx().chat[index]?.send_date;
-    if (sendDate) enqueueTrack(sendDate, { image: "rerun" });
+    const message = ctx().chat[index];
+    if (message) enqueueTrack(message, { image: "rerun" });
 }
 
-/** New image button: no LLM; reuse the last image's characters/scene/ar with today's outfits. */
+/** New image button: no LLM; reuse the last image's characters/scene/ar with the outfits at that message. */
 export function newImage(index) {
     const message = ctx().chat[index];
     const last = message?.extra?.media?.findLast((m) => m[MODULE])?.[MODULE];
@@ -222,15 +211,19 @@ export function newImage(index) {
         toastr.info("This message has no ComfyState image to redo yet. Use Re-run.", "ComfyState");
         return;
     }
-    enqueueImage(message.send_date, last);
+    enqueueImage(message, last);
 }
 
 function onRendered(index, type) {
+    const s = getSettings();
     const message = ctx().chat[index];
-    if (!getSettings().enabled || !message || message.is_user || message.is_system || !message.mes) return;
-    if (message.extra?.[MODULE]?.send_date === message.send_date) return; // already tracked
+    if (!s.enabled || !s.llm_url || !s.llm_model) return;
+    if (!message || message.is_user || message.is_system || !message.mes) return;
+    // Already tracked. An editor-only patch has no ops and does not count.
+    const patch = message.extra?.[MODULE];
+    if (patch?.send_date === message.send_date && Array.isArray(patch.ops)) return;
     // Not awaited: ST awaits listeners inside Generate, which would lock the composer.
-    enqueueTrack(message.send_date, { image: ["continue", "append", "appendFinal"].includes(type) ? "if-none" : "always" });
+    enqueueTrack(message, { image: ["continue", "append", "appendFinal"].includes(type) ? "if-none" : "always" });
 }
 
 function onChatChanged() {
