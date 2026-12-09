@@ -25,7 +25,7 @@ export const defaults = {
     llm_model: "",
     llm_cors_proxy: false,
     llm_max_tokens: 2048,
-    llm_disable_thinking: true,
+    llm_thinking: "disabled",
     llm_timeout_ms: 60000,
     system_prompt: DEFAULT_SYSTEM_PROMPT,
     comfy_host: "http://127.0.0.1:8188",
@@ -49,6 +49,11 @@ export function getSettings() {
 export function initSettings() {
     const { extensionSettings, saveSettingsDebounced } = SillyTavern.getContext();
     const saved = (extensionSettings[MODULE] ??= {});
+    // The old checkbox sent type "disabled" when checked and no field when not.
+    if ("llm_disable_thinking" in saved) {
+        saved.llm_thinking ??= saved.llm_disable_thinking ? "disabled" : "";
+        delete saved.llm_disable_thinking;
+    }
     for (const [key, value] of Object.entries(defaults)) {
         if (!(key in saved)) saved[key] = value;
     }

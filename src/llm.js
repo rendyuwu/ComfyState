@@ -71,8 +71,8 @@ async function exchange(s, endpoint, init, signal) {
         if (response.status === 401 || response.status === 403) {
             throw new Error(`The endpoint rejected the API key (${response.status}): ${detail}`);
         }
-        if (s.llm_disable_thinking && response.status === 400 && /thinking/i.test(raw)) {
-            throw new Error(`The model rejected the thinking field (${detail}). Turn off llm_disable_thinking.`);
+        if (s.llm_thinking && response.status === 400 && /thinking/i.test(raw)) {
+            throw new Error(`The model rejected the thinking setting (${detail}). Pick another Thinking option.`);
         }
         const hint = proxy && response.status === 404
             ? " If the CORS proxy is disabled, set enableCorsProxy: true in SillyTavern's config.yaml."
@@ -103,7 +103,7 @@ export async function callTools(s, { system, user, tools, signal }) {
         system,
         messages: [{ role: "user", content: user }],
         tools,
-        ...(s.llm_disable_thinking ? { thinking: { type: "disabled" } } : {}),
+        ...(s.llm_thinking ? { thinking: { type: s.llm_thinking } } : {}),
     };
     const calls = [];
     for (let round = 1; ; round++) {

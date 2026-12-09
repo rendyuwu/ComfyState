@@ -24,10 +24,10 @@ Extensions → Install extension → paste this repository's URL. Or clone it in
 
 Any endpoint that speaks the Anthropic Messages API with tools (`POST /v1/messages`). The endpoint field accepts `https://host`, `https://host/v1` or the full `.../v1/messages` URL. Messages are tracked once an endpoint and a model are set.
 
-- **Check key** lists the endpoint's models in the picker under the model field.
+- The Model dropdown loads the endpoint's models when the page opens; **Check key** reloads it.
 - **Test tools** sends one built-in seeding example and passes when the reply contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote and visible outfit checks out.
 - Models that make one tool call per response (Haiku often does) get `ok` back for each call and are asked again, up to 6 rounds; the tracker stops at `generate_image`. Each round resends the whole prompt. A failed round after the first is not retried: the calls from earlier rounds are kept and a warning shows. The browser console logs `stop_reason` and the call count per round.
-- Thinking is disabled by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Turn the option off only if the endpoint rejects the field.
+- **Thinking** is off by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Sonnet 5.5 rejects `disabled`; pick *Off: between_tools*. Opus 5.5 always thinks; pick *On: adaptive* and raise Max tokens. *Not sent* leaves the field out, for endpoints that reject it.
 - The API key is stored **in plain text** in SillyTavern's `settings.json`. Use a key with a spending limit.
 
 Browsers block direct calls to most API hosts (CORS). Either the endpoint allows browser access, or tick **Send through SillyTavern's CORS proxy**, which needs this in SillyTavern's `config.yaml`:
@@ -54,7 +54,7 @@ The bundled `workflows/default.json` is a plain SDXL text-to-image graph. Its ch
 
 | Placeholder | Value |
 |---|---|
-| `"{{CHECKPOINT}}"` | Checkpoint / model file setting (string); any loader that takes a filename, e.g. `UNETLoader`. The picker under the field lists ComfyUI's `models/checkpoints` and `models/diffusion_models`; **Test** reloads it |
+| `"{{CHECKPOINT}}"` | Checkpoint / model file setting (string); any loader that takes a filename, e.g. `UNETLoader`. The dropdown lists ComfyUI's `models/checkpoints` and `models/diffusion_models`; **Test** reloads it |
 | `"{{POSITIVE_PROMPT}}"` | assembled prompt (string) |
 | `"{{NEGATIVE_PROMPT}}"` | negative prompt setting (string) |
 | `"{{WIDTH}}"`, `"{{HEIGHT}}"` | 832×1216, 1024×1024 or 1216×832 (numbers) |

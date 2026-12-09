@@ -65,3 +65,11 @@ test("a failing later round keeps the earlier calls", async (t) => {
   assert.deepEqual(r.calls, [{ name: "add_npc", input: { name: "a" } }]);
   assert.match(r.warning, /round 2 failed.*tool_result not supported/);
 });
+
+test("the Thinking setting is sent as thinking.type; empty sends no field", async (t) => {
+  const bodies = serve(t, [{ stop_reason: "end_turn", content: [] }]);
+  await callTools({ ...s, llm_thinking: "between_tools" }, { system: "", user: "u", tools: [] });
+  await callTools({ ...s, llm_thinking: "" }, { system: "", user: "u", tools: [] });
+  assert.deepEqual(bodies[0].thinking, { type: "between_tools" });
+  assert.equal("thinking" in bodies[1], false);
+});

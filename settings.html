@@ -19,10 +19,15 @@
             <input id="comfystate_llm_key" class="text_pole" type="password" autocomplete="off" />
             <small>Stored in plain text in SillyTavern's settings.json.</small>
             <label for="comfystate_llm_model">Model</label>
-            <input id="comfystate_llm_model" class="text_pole" type="text" placeholder="claude-haiku-5-5" />
-            <select id="comfystate_llm_model_list" class="text_pole" title="Models from the endpoint's /v1/models; Check key reloads the list"><option value="">No models from the endpoint (press Check key)</option></select>
+            <select id="comfystate_llm_model" class="text_pole" title="Models from the endpoint's /v1/models; Check key reloads the list"></select>
             <label class="checkbox_label"><input id="comfystate_llm_cors_proxy" type="checkbox" /> <span>Send through SillyTavern's CORS proxy (needs <code>enableCorsProxy: true</code> in config.yaml)</span></label>
-            <label class="checkbox_label"><input id="comfystate_llm_disable_thinking" type="checkbox" /> <span>Disable thinking (turn off only if the model rejects the field)</span></label>
+            <label for="comfystate_llm_thinking">Thinking</label>
+            <select id="comfystate_llm_thinking" class="text_pole">
+                <option value="disabled">Off: disabled (most models, e.g. Haiku 5.5)</option>
+                <option value="between_tools">Off: between_tools (Sonnet 5.5)</option>
+                <option value="adaptive">On: adaptive (models that always think, e.g. Opus 5.5; raise Max tokens)</option>
+                <option value="">Not sent (endpoints that reject the field)</option>
+            </select>
             <div class="flex-container flexGap5">
                 <label>Max tokens <input id="comfystate_llm_max_tokens" class="text_pole" type="number" min="256" /></label>
                 <label>Timeout (ms) <input id="comfystate_llm_timeout_ms" class="text_pole" type="number" min="1000" /></label>
@@ -46,8 +51,7 @@
             <textarea id="comfystate_workflow" class="text_pole textarea_compact" rows="4" placeholder="{ ... }"></textarea>
             <div id="comfystate_load_workflow" class="menu_button">Load default workflow</div>
             <label for="comfystate_checkpoint">Checkpoint / model file</label>
-            <input id="comfystate_checkpoint" class="text_pole" type="text" placeholder="sd_xl_base_1.0.safetensors" />
-            <select id="comfystate_checkpoint_list" class="text_pole" title="models/checkpoints and models/diffusion_models in ComfyUI; Test reloads the list"></select>
+            <select id="comfystate_checkpoint" class="text_pole" title="models/checkpoints and models/diffusion_models in ComfyUI; Test reloads the list"></select>
             <div class="flex-container flexGap5">
                 <label>Steps <input id="comfystate_steps" class="text_pole" type="number" min="1" /></label>
                 <label>CFG <input id="comfystate_cfg" class="text_pole" type="number" min="0" step="0.1" /></label>

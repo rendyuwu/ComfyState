@@ -12,16 +12,16 @@ const FIELDS = [
     ["#comfystate_llm_url", "llm_url", "text"],
     ["#comfystate_llm_auth", "llm_auth", "select"],
     ["#comfystate_llm_key", "llm_key", "text"],
-    ["#comfystate_llm_model", "llm_model", "text"],
+    ["#comfystate_llm_model", "llm_model", "select"],
     ["#comfystate_llm_cors_proxy", "llm_cors_proxy", "checkbox"],
-    ["#comfystate_llm_disable_thinking", "llm_disable_thinking", "checkbox"],
+    ["#comfystate_llm_thinking", "llm_thinking", "select"],
     ["#comfystate_llm_max_tokens", "llm_max_tokens", "int"],
     ["#comfystate_llm_timeout_ms", "llm_timeout_ms", "int"],
     ["#comfystate_system_prompt", "system_prompt", "text"],
     ["#comfystate_comfy_host", "comfy_host", "text"],
     ["#comfystate_comfy_timeout_ms", "comfy_timeout_ms", "int"],
     ["#comfystate_workflow", "workflow", "text"],
-    ["#comfystate_checkpoint", "checkpoint", "text"],
+    ["#comfystate_checkpoint", "checkpoint", "select"],
     ["#comfystate_steps", "steps", "int"],
     ["#comfystate_cfg", "cfg", "float"],
     ["#comfystate_sampler", "sampler", "text"],
@@ -52,18 +52,21 @@ function setField(selector, value) {
     $(selector).val(value).trigger("input");
 }
 
-/** A picker, not a second copy of the setting: picking an entry writes the text field, which stays the one source. */
-function fillPicker(selector, models, source, button) {
+/** The model setting is this select: the listed models, plus the saved one when the list lacks it, so it stays chosen. */
+function fillModels(selector, key, models, source, button) {
+    const saved = getSettings()[key];
     $(selector).empty().append(
-        $("<option value=''>").text(models.length ? `Pick a model from ${source} (${models.length})` : `No models from ${source} (press ${button})`),
-        models.map((m) => $("<option>").val(m).text(m)),
-    );
+        saved ? null : $("<option value=''>").text(models.length ? `Pick a model from ${source}` : `No models from ${source} (press ${button})`),
+        (saved && !models.includes(saved) ? [saved, ...models] : models).map((m) => $("<option>").val(m).text(m)),
+    ).val(saved);
 }
+
+const fillLlmModels = (models) => fillModels("#comfystate_llm_model", "llm_model", models, "the endpoint", "Check key");
 
 async function checkKey() {
     try {
         const models = await listModels(getSettings());
-        fillPicker("#comfystate_llm_model_list", models, "the endpoint", "Check key");
+        fillLlmModels(models);
         toastr.success(`Key works: ${models.length} models.`, "ComfyState");
     } catch (err) {
         toastr.error(err.message, "ComfyState");
@@ -105,10 +108,10 @@ async function testTools() {
     }
 }
 
-/** Fills the model picker from ComfyUI; returns the filenames (empty when unreachable). */
+/** Fills the checkpoint dropdown from ComfyUI; returns the filenames (empty when unreachable). */
 async function refreshCheckpoints() {
     const models = await listCheckpoints(getSettings().comfy_host);
-    fillPicker("#comfystate_checkpoint_list", models, "ComfyUI", "Test");
+    fillModels("#comfystate_checkpoint", "checkpoint", models, "ComfyUI", "Test");
     return models;
 }
 
@@ -300,13 +303,11 @@ export async function initUI() {
     $("#comfystate_check_key").on("click", checkKey);
     $("#comfystate_test_tools").on("click", testTools);
     $("#comfystate_test_comfy").on("click", testComfy);
-    for (const [picker, field] of [["#comfystate_checkpoint_list", "#comfystate_checkpoint"], ["#comfystate_llm_model_list", "#comfystate_llm_model"]]) {
-        $(picker).on("change", function () {
-            if (this.value) setField(field, this.value);
-            this.value = "";
-        });
-    }
-    refreshCheckpoints(); // not awaited: an offline ComfyUI must not hold up the panel
+    // Saved values show at once; the lists load in the background and never hold up the panel. Check key and Test report errors.
+    fillLlmModels([]);
+    fillModels("#comfystate_checkpoint", "checkpoint", [], "ComfyUI", "Test");
+    if (getSettings().llm_url) listModels(getSettings()).then(fillLlmModels, () => {});
+    refreshCheckpoints();
     $("#comfystate_restore_prompt").on("click", () => setField("#comfystate_system_prompt", DEFAULT_SYSTEM_PROMPT));
     $("#comfystate_load_workflow").on("click", async () => {
         try {
