@@ -122,7 +122,8 @@ function tagHints(known, text, key, field) {
 
 export async function renderEditor() {
     const $root = $("#comfystate_npcs");
-    if (!$root.length) return;
+    // Never rebuild under the user's cursor: an unsaved edit would be lost.
+    if (!$root.length || $root[0].contains(document.activeElement)) return;
     const c = ctx();
     if (!c.chatId) {
         $root.empty().append("<small>No chat open.</small>");
@@ -163,7 +164,8 @@ async function saveField(key, field, value) {
         if (!message) return;
         const extra = (message.extra ??= {});
         let patch = extra[MODULE];
-        if (patch?.send_date !== message.send_date) patch = extra[MODULE] = { send_date: message.send_date, ops: [], user: [] };
+        // No ops: an editor-only patch must not look tracked to the tracker's guard.
+        if (patch?.send_date !== message.send_date) patch = extra[MODULE] = { send_date: message.send_date, user: [] };
         patch.user = [...patch.user.filter((op) => op.name !== key), { name: key, outfit: value }];
     } else {
         npc[field] = value;
@@ -235,7 +237,8 @@ export async function initUI() {
     const { eventSource, event_types } = ctx();
     const later = () => setTimeout(addMessageButtons, 100);
     for (const type of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.USER_MESSAGE_RENDERED,
-        event_types.MESSAGE_SWIPED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_EDITED, event_types.CHAT_CHANGED]) {
+        event_types.MESSAGE_SWIPED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_EDITED, event_types.CHAT_CHANGED,
+        event_types.MORE_MESSAGES_LOADED]) {
         eventSource.on(type, later);
     }
     for (const type of [event_types.CHAT_CHANGED, event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED, event_types.MESSAGE_EDITED]) {
