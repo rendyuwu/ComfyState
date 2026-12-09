@@ -120,6 +120,31 @@ async function worldInfo(index) {
         .map((t) => t.trim()).filter(Boolean).join("\n\n");
 }
 
+/** Every enabled entry in the lorebooks ST scans for this chat (global, character, chat, persona), activated or not. */
+async function allWorldInfo() {
+    // ponytail: whole lorebooks, no token budget; cap it if a huge lorebook overflows the tracker's context
+    const { getSortedEntries, world_info } = await import("../../../../world-info.js");
+    const c = ctx();
+    const entries = await getSortedEntries();
+    if (c.groupId) {
+        // A group has no current character outside a generation, so ST leaves the members' lorebooks out.
+        const seen = new Set(entries.map((e) => e.world));
+        const members = c.groups.find((g) => g.id === c.groupId)?.members ?? [];
+        const books = members.flatMap((avatar) => [
+            c.characters.find((ch) => ch.avatar === avatar)?.data?.extensions?.world,
+            ...(world_info.charLore?.find((l) => l.name === avatar.replace(/\.[^/.]+$/, ""))?.extraBooks ?? []),
+        ]);
+        for (const name of new Set(books)) {
+            if (name && !seen.has(name)) entries.push(...Object.values((await c.loadWorldInfo(name))?.entries ?? {}));
+        }
+    }
+    return entries
+        .filter((e) => !e.disable)
+        .map((e) => c.substituteParams(e.content ?? "").trim())
+        .filter(Boolean)
+        .join("\n\n");
+}
+
 /** A user-set outfit (editor or Sync): user[] of the last message's patch, which wins over the tracker's ops there. */
 export function setUserOutfit(chat, key, outfit) {
     const message = chat.at(-1);
@@ -134,17 +159,18 @@ export function setUserOutfit(chat, key, outfit) {
 const SYNC_MESSAGES = 10;
 const SYNC_TASK = `## TASK
 Sync, no image. RECENT MESSAGES stand in for PREVIOUS MESSAGE and NEW MESSAGE; the last one is now.
-- Call add_npc for every named character in CHARACTER CARD, PERSONA, WORLD INFO or RECENT MESSAGES who is missing from NPC STATE.
+- Call add_npc for every named character in CHARACTER CARD, PERSONA, WORLD INFO or RECENT MESSAGES who is missing from NPC STATE, whether or not they are in the scene now. Sync seeds the whole cast ahead of time: never skip someone for being absent, offscreen or only mentioned. Skip only people without a name (someone's mother, a TV host).
+- Their outfit is what RECENT MESSAGES show them wearing now; otherwise their CHARACTER CARD or WORLD INFO outfit. Evidence quotes RECENT MESSAGES or the line that describes them.
 - Call set_outfit for a character in NPC STATE whose outfit RECENT MESSAGES contradict: other clothes worn now, or card or world info clothes the messages replace. Evidence quotes RECENT MESSAGES.`;
 
-/** Sync button: registers every named character in the card(s), persona, active lorebook entries and last messages, and corrects outfits those messages contradict. No image. */
+/** Sync button: registers every named character in the card(s), persona, every lorebook entry and last messages, and corrects outfits those messages contradict. No image. */
 export function sync() {
     const runEpoch = epoch;
     return trackerQueue(() => withStatus("Syncing NPCs…", async (say) => {
         if (runEpoch !== epoch) return null;
         const { signal } = controller;
         const s = getSettings();
-        const [seed, lore] = await Promise.all([seedSources(), worldInfo(ctx().chat.length - 1)]);
+        const [seed, lore] = await Promise.all([seedSources(), allWorldInfo()]);
         if (runEpoch !== epoch) return null;
         let c = ctx();
         const npcs = getNpcs();

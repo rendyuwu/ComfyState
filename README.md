@@ -74,7 +74,7 @@ Prompts are comma-separated booru tags; models that want prose prompts are not s
 
 **ComfyState NPCs** in the wand menu (beside the chat input) opens the NPCs of the open chat. Each NPC is one row with its name, a ⚠ count of unknown tags and its current outfit; tap a row to edit its appearance, current outfit and LoRA.
 
-- **Sync** sends the card(s), persona, the active lorebook entries and the last 10 messages to the tracker LLM: it adds every named character missing from the list and corrects outfits those messages contradict (for example card clothes the story has replaced). No image. Corrected outfits are recorded on the last message like an editor edit.
+- **Sync** sends the card(s), persona, every enabled entry of the chat's lorebooks (global, character, chat and persona, activated or not) and the last 10 messages to the tracker LLM: it adds every named character missing from the list, in the scene or not, and corrects outfits those messages contradict (for example card clothes the story has replaced). No image. Corrected outfits are recorded on the last message like an editor edit.
 - Editing an outfit records it on the last message and wins over the tracker's guess for that message.
 - **Delete** removes an NPC (after a confirmation); **Delete all** removes every NPC in the chat. A deleted NPC comes back when Sync runs or a later message names them. NPCs that older versions kept out for good after a delete are removed as well, so they can come back too.
 - Tags that are not Danbooru general tags are flagged with a small picker; choosing a suggestion replaces the tag. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
