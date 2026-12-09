@@ -8,11 +8,11 @@ const OUTFIT = "Comma-separated tags for everything known they wear right now, h
 
 export const TOOLS = [
   { name: "add_npc",
-    description: "Register a character who appears in the story and is not in NPC STATE yet. Only named or recurring characters.",
+    description: "Register a character who appears in the story and is not in NPC STATE yet. Only named or recurring characters. When CHARACTER CARD or WORLD INFO describes them, take their looks and default clothes from there.",
     input_schema: { type: "object", required: ["name", "appearance", "outfit", "evidence"], properties: {
       name: { type: "string" },
       appearance: { type: "string", description: "Comma-separated Danbooru tags for permanent looks only, as specific as possible: hair length, hair colour, hairstyle, bangs, eye colour, skin, build, distinctive marks, glasses always worn. NEVER clothing or subjective tags." },
-      outfit: { type: "string", description: OUTFIT },
+      outfit: { type: "string", description: `${OUTFIT} CHARACTER CARD and WORLD INFO clothes are only a default: when the messages show them in other clothes, use those and drop the default garments they replace; never keep a replaced garment as a covered layer. Rewrite card tags one garment per tag: "white floral sundress", not "sundress, floral print".` },
       evidence: { type: "string", description: "Short exact quote from the provided text that supports this. One continuous span, no ellipsis." } } } },
   { name: "set_outfit",
     description: "Call ONLY when PREVIOUS MESSAGE or NEW MESSAGE explicitly changes what a character in NPC STATE is wearing or how it is worn, or reveals a garment missing from their outfit. Replace the whole outfit; copy unchanged items from NPC STATE word for word.",
@@ -21,11 +21,12 @@ export const TOOLS = [
       evidence: { type: "string", description: "Short exact quote from PREVIOUS MESSAGE or NEW MESSAGE describing the change. One continuous span, no ellipsis." } } } },
   { name: "generate_image",
     description: "Illustrate the NEW MESSAGE. Call at most once.",
-    input_schema: { type: "object", required: ["characters", "scene"], properties: {
+    input_schema: { type: "object", required: ["characters", "count", "scene"], properties: {
       characters: { type: "array", description: "Characters from NPC STATE or your add_npc calls who are visible in the image.", items: { type: "object", required: ["name", "visible_outfit"], properties: {
         name: { type: "string" },
         visible_outfit: { type: "string", description: "Tags copied word for word from this character's outfit (NPC STATE after your add_npc and set_outfit calls) that show in this framing. Leave out what the framing cuts off or anything covers (other clothes, a blanket, a desk, another character). \"\" when none of it shows." } } } },
-      scene: { type: "string", description: "Comma-separated tags: exactly one framing tag (portrait, upper body, cowboy shot, full body), then pose, action, expression, location, lighting. NEVER looks (hair, eyes, body shape), clothing or subjective tags." },
+      count: { type: "string", description: "Comma-separated count tags for who is in the image, matching characters, e.g. \"1girl, solo\" or \"1girl, 1boy\". Only here, never in scene." },
+      scene: { type: "string", description: "Comma-separated tags: exactly one framing tag (portrait, upper body, cowboy shot, full body), then pose, action, expression, location, lighting. NEVER count tags, looks (hair, eyes, body shape), clothing or subjective tags." },
       ar: { type: "string", enum: ["portrait", "square", "landscape"], description: "Image shape: portrait = tall, landscape = wide. Not the framing." } } } },
 ];
 
@@ -116,7 +117,10 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
     } else if (tool === "generate_image") {
       if (imageSeen) continue;
       imageSeen = true;
-      const scene = normalizeTags(input.scene, known);
+      const count = normalizeTags(input.count, known);
+      // Count tags go first in the prompt; drop any the LLM also put in scene.
+      const counted = new Set(count.split(", "));
+      const scene = normalizeTags(input.scene, known).split(", ").filter((t) => !counted.has(t)).join(", ");
       if (!scene) { reject(tool, input, "empty scene"); continue; }
       const characters = [], visible = {};
       for (const c of Array.isArray(input.characters) ? input.characters : []) {
@@ -127,7 +131,7 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
         if (typeof c?.visible_outfit === "string") visible[k] = normalizeTags(c.visible_outfit, known);
         else reject(tool, c, `no visible_outfit for ${k}`);
       }
-      image = { characters, visible, scene, ar: AR.includes(input.ar) ? input.ar : "portrait" };
+      image = { characters, visible, count, scene, ar: AR.includes(input.ar) ? input.ar : "portrait" };
     } else reject(tool, input, "unknown tool");
   }
   // visible_outfit may only pick from the outfit as of this response; unknown tags are reported (dropped at render).
@@ -143,8 +147,8 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
   return { npcAdds, ops, image, rejected };
 }
 
-export function buildPositivePrompt(prepend, characters, npcs, outfits, scene) {
-  return [prepend, ...characters.map((k) => [npcs[k].lora, npcs[k].appearance, outfits[k]].filter(Boolean).join(", ")), scene]
+export function buildPositivePrompt(prepend, count, characters, npcs, outfits, scene) {
+  return [prepend, count, ...characters.map((k) => [npcs[k].lora, npcs[k].appearance, outfits[k]].filter(Boolean).join(", ")), scene]
     .filter(Boolean).join(", ");
 }
 

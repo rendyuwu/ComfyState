@@ -70,19 +70,25 @@ test("6. add_npc then set_outfit for the same name: both applied in order", () =
 test("7. generate_image drops unknown/blocked names, ignores a second call", () => {
   const npcs = { anna, bob: { name: "Bob", appearance: "x", lora: "", blocked: true } };
   const r = apply([
-    { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], scene: "standing, smile", ar: "bogus" } },
+    { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], count: "1girl, solo", scene: "standing, smile", ar: "bogus" } },
     { name: "generate_image", input: { characters: ["Anna"], scene: "second", ar: "square" } },
   ], { npcs });
-  assert.deepEqual(r.image, { characters: ["anna"], visible: {}, scene: "standing, smile", ar: "portrait" });
+  assert.deepEqual(r.image, { characters: ["anna"], visible: {}, count: "1girl, solo", scene: "standing, smile", ar: "portrait" });
   assert.equal(apply([{ name: "generate_image", input: { characters: [], scene: "_" } }]).image, null);
   assert.equal(apply([{ name: "set_outfit", input: { name: "constructor", outfit: "x", evidence: "constructor" } }], { messageText: "constructor" }).ops.length, 0);
 });
 
-test("8. buildPositivePrompt order and no doubled commas", () => {
-  const npcs = { anna: { lora: "", appearance: "1girl" }, bob: { lora: "<lora:b:1>", appearance: "1boy" } };
-  assert.equal(buildPositivePrompt("masterpiece", ["anna", "bob"], npcs, { anna: "dress" }, "smile"),
-    "masterpiece, 1girl, dress, <lora:b:1>, 1boy, smile");
-  assert.equal(buildPositivePrompt("", ["anna"], npcs, {}, ""), "1girl");
+test("7b. count tags the LLM also put in scene leave the scene", () => {
+  const r = apply([{ name: "generate_image", input: { characters: ["Anna"], count: "1girl, solo", scene: "cowboy shot, 1girl, solo, smile" } }], { npcs: { anna } });
+  assert.equal(r.image.count, "1girl, solo");
+  assert.equal(r.image.scene, "cowboy shot, smile");
+});
+
+test("8. buildPositivePrompt order: prepend, count, characters, scene; no doubled commas", () => {
+  const npcs = { anna: { lora: "", appearance: "long hair" }, bob: { lora: "<lora:b:1>", appearance: "short hair" } };
+  assert.equal(buildPositivePrompt("masterpiece", "1girl, 1boy", ["anna", "bob"], npcs, { anna: "dress" }, "smile"),
+    "masterpiece, 1girl, 1boy, long hair, dress, <lora:b:1>, short hair, smile");
+  assert.equal(buildPositivePrompt("", undefined, ["anna"], npcs, {}, ""), "long hair");
 });
 
 test("9. fillWorkflow: numbers stay numbers, awkward prompts survive", () => {

@@ -54,10 +54,10 @@ async function exchange(s, endpoint, init, signal) {
     } catch (err) {
         if (signal?.aborted) throw err;
         if (err?.name === "TimeoutError") {
-            throw new Error(`The LLM did not answer within ${timeoutMs} ms. Raise llm_timeout_ms.`);
+            throw Object.assign(new Error(`The LLM did not answer within ${timeoutMs} ms. Raise llm_timeout_ms.`), { retryable: true });
         }
         const hint = proxy ? "" : " If the endpoint blocks browser CORS, enable the CORS proxy option.";
-        throw new Error(`Could not reach ${endpoint}: ${err?.message || err}.${hint}`);
+        throw Object.assign(new Error(`Could not reach ${endpoint}: ${err?.message || err}.${hint}`), { retryable: true });
     }
 
     const raw = await response.text().catch(() => "");
@@ -77,7 +77,9 @@ async function exchange(s, endpoint, init, signal) {
         const hint = proxy && response.status === 404
             ? " If the CORS proxy is disabled, set enableCorsProxy: true in SillyTavern's config.yaml."
             : "";
-        throw new Error(`LLM request failed (${response.status}): ${detail}${hint}`);
+        // Timeout, rate limit, overload (529) and server errors pass; a rejected request would fail again.
+        const retryable = response.status === 408 || response.status === 429 || response.status >= 500;
+        throw Object.assign(new Error(`LLM request failed (${response.status}): ${detail}${hint}`), { retryable });
     }
     if (!data || typeof data !== "object") {
         throw new Error(`The endpoint returned an unreadable response: ${raw.slice(0, 300) || "empty body"}`);

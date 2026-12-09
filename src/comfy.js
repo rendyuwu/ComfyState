@@ -11,7 +11,7 @@ const FALLBACK_FOLDER = "ComfyState";
 
 const trim = (host) => String(host).replace(/\/+$/, "");
 
-/** fetch with a per-request deadline; a caller abort is rethrown untouched. */
+/** fetch with a per-request deadline; a caller abort is rethrown untouched. Network errors and timeouts are retryable. */
 async function req(url, opts = {}, ms = CALL_MS, signal) {
     const signals = [AbortSignal.timeout(ms)];
     if (signal) signals.push(signal);
@@ -20,11 +20,14 @@ async function req(url, opts = {}, ms = CALL_MS, signal) {
     } catch (err) {
         if (signal?.aborted) throw err;
         const why = err?.name === "TimeoutError" ? `timed out after ${ms / 1000}s` : err?.message || err;
-        throw new Error(`Request failed (${url}): ${why}`);
+        throw Object.assign(new Error(`Request failed (${url}): ${why}`), { retryable: true });
     }
 }
 
-const sleep = (ms, signal) =>
+/** An HTTP failure; a server error (5xx) is retryable, a rejected request is not. */
+const httpError = (message, status) => Object.assign(new Error(message), { retryable: status >= 500 });
+
+export const sleep = (ms, signal) =>
     new Promise((resolve, reject) => {
         if (signal?.aborted) return reject(signal.reason);
         const done = () => { clearTimeout(t); reject(signal.reason); };
@@ -80,7 +83,7 @@ export async function submit(host, workflow, signal) {
         let msg = body?.error?.message || `ComfyUI rejected the workflow (${res.status})`;
         const bad = Object.values(body?.node_errors ?? {})[0];
         if (bad) msg += `: ${bad.class_type} - ${bad.errors?.[0]?.message ?? "error"}`;
-        throw new Error(msg);
+        throw httpError(msg, res.status);
     }
     const data = await res.json();
     if (!data.prompt_id) throw new Error("ComfyUI response missing prompt_id");
@@ -175,7 +178,7 @@ async function upload(base64, folder, signal) {
         headers: SillyTavern.getContext().getRequestHeaders(),
         body: JSON.stringify({ image: base64, format: "webp", ch_name: folder }),
     }, TRANSFER_MS, signal);
-    if (!res.ok) throw new Error(`SillyTavern rejected the image upload (${res.status})`);
+    if (!res.ok) throw httpError(`SillyTavern rejected the image upload (${res.status})`, res.status);
     const { path } = await res.json();
     if (!path) throw new Error("Upload response missing path");
     return path;
@@ -188,7 +191,7 @@ export async function render(s, workflow, { signal } = {}) {
     try {
         const file = await poll(host, promptId, s.comfy_timeout_ms, signal);
         const res = await req(buildImageUrl(host, file), {}, TRANSFER_MS, signal);
-        if (!res.ok) throw new Error(`Failed to download image from ComfyUI (${res.status})`);
+        if (!res.ok) throw httpError(`Failed to download image from ComfyUI (${res.status})`, res.status);
         return await upload(await toBase64(await downscale(await res.blob())), imageFolder(), signal);
     } catch (err) {
         // Only abort/timeout leave the job live; after an execution error cancelling could hit the next job.

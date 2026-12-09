@@ -2,7 +2,7 @@ import { MODULE, TOOLS, outfitsAt, applyToolCalls, normalizeTags, suggestTags } 
 import { defaults, getSettings, DEFAULT_SYSTEM_PROMPT } from "./settings.js";
 import { callTools, listModels } from "./llm.js";
 import { systemStats, listCheckpoints } from "./comfy.js";
-import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage } from "./tracker.js";
+import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage, setUserOutfit, sync } from "./tracker.js";
 
 const ctx = () => SillyTavern.getContext();
 
@@ -200,19 +200,29 @@ async function saveField(key, field, value) {
     const c = ctx();
     const npc = getNpcs()[key];
     if (!npc) return;
-    if (field === "outfit") {
-        const message = c.chat.at(-1);
-        if (!message) return;
-        const extra = (message.extra ??= {});
-        let patch = extra[MODULE];
-        // No ops: an editor-only patch must not look tracked to the tracker's guard.
-        if (patch?.send_date !== message.send_date) patch = extra[MODULE] = { send_date: message.send_date, user: [] };
-        patch.user = [...patch.user.filter((op) => op.name !== key), { name: key, outfit: value }];
-    } else {
-        npc[field] = value;
-    }
+    if (field === "outfit") setUserOutfit(c.chat, key, value);
+    else npc[field] = value;
     await c.saveChat();
     renderEditor();
+}
+
+async function onSync() {
+    const $button = $(this);
+    if ($button.hasClass("disabled")) return;
+    $button.addClass("disabled");
+    try {
+        const r = await sync();
+        if (!r) return; // chat changed meanwhile
+        console.log("[ComfyState] Sync:", r);
+        const problems = [r.warning, r.rejected.length && `${r.rejected.length} calls rejected (details in the console)`].filter(Boolean);
+        const text = `${r.npcAdds.length} NPCs added, ${r.ops.length - r.npcAdds.length} outfits updated.`;
+        if (problems.length) toastr.warning(`${text} ${problems.join("; ")}.`, "ComfyState");
+        else toastr.success(text, "ComfyState");
+    } catch (err) {
+        toastr.error(err.message, "ComfyState");
+    } finally {
+        $button.removeClass("disabled");
+    }
 }
 
 function openNpcEditor() {
@@ -237,9 +247,14 @@ function openNpcEditor() {
             await ctx().saveChat();
             renderEditor();
         });
+    const $sync = $("<div class='menu_button menu_button_icon' title='Add every character from the card and the last messages; fix outfits those messages contradict'>")
+        .append("<i class='fa-solid fa-rotate'></i>", $("<span>").text("Sync"))
+        .on("click", onSync);
     // Not awaited: show() puts the popup into the DOM synchronously, and renderEditor looks the root up there.
-    callGenericPopup($("<div>").append($("<h3>").text("NPCs in this chat"), $root), POPUP_TYPE.TEXT, "",
-        { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
+    callGenericPopup($("<div>").append(
+        $("<div class='flex-container alignItemsCenter'>").append($("<h3 class='flex1'>").text("NPCs in this chat"), $sync),
+        $root,
+    ), POPUP_TYPE.TEXT, "", { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
     renderEditor();
 }
 

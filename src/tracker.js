@@ -1,7 +1,7 @@
 import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, workflowValues } from "./state.js";
 import { getSettings } from "./settings.js";
 import { callTools } from "./llm.js";
-import { makeQueue, render, SIZES } from "./comfy.js";
+import { makeQueue, render, sleep, SIZES } from "./comfy.js";
 
 const ctx = () => SillyTavern.getContext();
 
@@ -12,6 +12,31 @@ const comfyQueue = makeQueue();
 let epoch = 0;
 let controller = new AbortController();
 let onChange = () => {};
+
+const RETRIES = 2; // ponytail: fixed 3 attempts with 2s/4s backoff; a setting if some endpoint needs more
+
+/** Runs `task`; an error marked `retryable` (network, timeout, overload, 5xx) gets RETRIES more tries. */
+async function retry(task, signal, say) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await task();
+        } catch (err) {
+            if (!err?.retryable || attempt > RETRIES || signal.aborted) throw err;
+            say(`${err.message} Retry ${attempt}/${RETRIES}…`);
+            await sleep(2000 * attempt, signal);
+        }
+    }
+}
+
+/** A sticky toast while `task(say)` runs, so slow work never looks like nothing happens; `say` replaces its text. */
+async function withStatus(text, task) {
+    const $toast = toastr.info(text, "ComfyState", { timeOut: 0, extendedTimeOut: 0, tapToDismiss: false });
+    try {
+        return await task((t) => $toast.find(".toast-message").text(t));
+    } finally {
+        toastr.clear($toast, { force: true }); // force: a hovered toast ignores a plain clear
+    }
+}
 
 let tagsPromise = null;
 /** Danbooru general tags in popularity order, or null when the file is missing. */
@@ -67,15 +92,86 @@ async function seedSources() {
     return { card, persona: fields.persona.trim() };
 }
 
-function buildUserBlock({ npcs, outfits, seed, prev, msg }) {
+function npcState(npcs, outfits) {
     const lines = Object.entries(npcs)
         .filter(([, n]) => !n.blocked)
         .map(([key, n]) => `- ${n.name} | appearance: ${n.appearance} | outfit: ${outfits[key] || "(unknown)"}`);
-    const parts = [`## NPC STATE\n${lines.join("\n") || "(none yet)"}`];
+    return `## NPC STATE\n${lines.join("\n") || "(none yet)"}`;
+}
+
+function buildUserBlock({ npcs, outfits, seed, lore, prev, msg }) {
+    const parts = [npcState(npcs, outfits)];
     if (seed) parts.push(`## CHARACTER CARD\n${seed.card}`, `## PERSONA\n${seed.persona}`);
+    if (lore) parts.push(`## WORLD INFO\n${lore}`);
     if (prev) parts.push(`## PREVIOUS MESSAGE (${prev.name})\n${prev.mes}`);
     parts.push(`## NEW MESSAGE (${msg.name})\n${msg.mes}`);
     return parts.join("\n\n");
+}
+
+/** Lorebook text ST would activate at `index`. Dry run: no events, sticky/cooldown state untouched. */
+async function worldInfo(index) {
+    const c = ctx();
+    const scan = c.chat.slice(0, index + 1).filter((m) => !m.is_system && m.mes).map((m) => m.mes).reverse();
+    if (!scan.length) return "";
+    const r = await c.getWorldInfoPrompt(scan, Number(c.maxContext) || 4096, true);
+    return [r.worldInfoBefore, r.worldInfoAfter, ...r.anBefore, ...r.anAfter, ...r.worldInfoDepth.flatMap((d) => d.entries)]
+        .map((t) => t.trim()).filter(Boolean).join("\n\n");
+}
+
+/** A user-set outfit (editor or Sync): user[] of the last message's patch, which wins over the tracker's ops there. */
+export function setUserOutfit(chat, key, outfit) {
+    const message = chat.at(-1);
+    if (!message) return;
+    const extra = (message.extra ??= {});
+    let patch = extra[MODULE];
+    // No ops: an editor-only patch must not look tracked to the tracker's guard.
+    if (patch?.send_date !== message.send_date) patch = extra[MODULE] = { send_date: message.send_date, user: [] };
+    patch.user = [...patch.user.filter((op) => op.name !== key), { name: key, outfit }];
+}
+
+const SYNC_MESSAGES = 10;
+const SYNC_TASK = `## TASK
+Sync, no image. RECENT MESSAGES stand in for PREVIOUS MESSAGE and NEW MESSAGE; the last one is now.
+- Call add_npc for every named character in CHARACTER CARD, PERSONA, WORLD INFO or RECENT MESSAGES who is missing from NPC STATE.
+- Call set_outfit for a character in NPC STATE whose outfit RECENT MESSAGES contradict: other clothes worn now, or card or world info clothes the messages replace. Evidence quotes RECENT MESSAGES.`;
+
+/** Sync button: registers every named character in the card(s), persona, active lorebook entries and last messages, and corrects outfits those messages contradict. No image. */
+export function sync() {
+    const runEpoch = epoch;
+    return trackerQueue(() => withStatus("Syncing NPCs…", async (say) => {
+        if (runEpoch !== epoch) return null;
+        const { signal } = controller;
+        const s = getSettings();
+        const [seed, lore] = await Promise.all([seedSources(), worldInfo(ctx().chat.length - 1)]);
+        if (runEpoch !== epoch) return null;
+        let c = ctx();
+        const npcs = getNpcs();
+        const outfits = outfitsAt(c.chat, c.chat.length - 1);
+        const recent = c.chat.filter((m) => !m.is_system && m.mes).slice(-SYNC_MESSAGES);
+        const user = [
+            npcState(npcs, outfits),
+            `## CHARACTER CARD\n${seed.card}`,
+            `## PERSONA\n${seed.persona}`,
+            lore && `## WORLD INFO\n${lore}`,
+            `## RECENT MESSAGES\n${recent.map((m) => `### ${m.name}\n${m.mes}`).join("\n\n")}`,
+            SYNC_TASK,
+        ].filter(Boolean).join("\n\n");
+        const tools = TOOLS.filter((t) => t.name !== "generate_image");
+        const [known, { calls, warning }] = await Promise.all([
+            knownTags(),
+            retry(() => callTools(s, { system: c.substituteParams(s.system_prompt), user, tools, signal }), signal, say),
+        ]);
+        if (runEpoch !== epoch) return null;
+        c = ctx();
+        const result = applyToolCalls(calls, {
+            npcs, outfits, messageText: recent.map((m) => m.mes).join("\n"), seedText: [seed.card, seed.persona, lore].join("\n"), known,
+        });
+        for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "", blocked: false };
+        for (const op of result.ops) setUserOutfit(c.chat, op.name, op.outfit);
+        await c.saveChat();
+        onChange();
+        return { ...result, warning };
+    }));
 }
 
 /**
@@ -83,14 +179,18 @@ function buildUserBlock({ npcs, outfits, seed, prev, msg }) {
  * @param {{ image: "always" | "if-none" | "rerun" }} opts  "if-none" = continue path: no second
  *   image, and user[] is carried over from the pre-continue patch whatever its stamp.
  */
-async function track(msg, sendDate, runEpoch, { image }) {
+async function track(msg, sendDate, runEpoch, { image }, say) {
     const { signal } = controller;
     const s = getSettings();
-    if (locate(msg, sendDate) < 0) return;
+    const scanIndex = locate(msg, sendDate);
+    if (scanIndex < 0) return;
     const mes = msg.mes;
 
     const npcs = getNpcs();
-    const seed = Object.values(npcs).some((n) => !n.blocked) ? null : await seedSources();
+    const [seed, lore] = await Promise.all([
+        Object.values(npcs).some((n) => !n.blocked) ? null : seedSources(),
+        worldInfo(scanIndex),
+    ]);
     if (runEpoch !== epoch) return;
     let c = ctx();
     let index = locate(msg, sendDate);
@@ -99,10 +199,10 @@ async function track(msg, sendDate, runEpoch, { image }) {
     let prev = null;
     for (let i = index - 1; i >= 0 && !prev; i--) if (!c.chat[i].is_system && c.chat[i].mes) prev = c.chat[i];
 
-    const user = buildUserBlock({ npcs, outfits, seed, prev, msg });
+    const user = buildUserBlock({ npcs, outfits, seed, lore, prev, msg });
     const [known, { calls, warning }] = await Promise.all([
         knownTags(),
-        callTools(s, { system: ctx().substituteParams(s.system_prompt), user, tools: TOOLS, signal }),
+        retry(() => callTools(s, { system: ctx().substituteParams(s.system_prompt), user, tools: TOOLS, signal }), signal, say),
     ]);
 
     // The chat, the message or its text may have changed while the LLM ran.
@@ -116,11 +216,9 @@ async function track(msg, sendDate, runEpoch, { image }) {
     if (warning) toastr.error(warning, "ComfyState");
 
     const messageText = [prev?.mes, mes].filter(Boolean).join("\n");
-    const seedText = seed ? `${seed.card}\n${seed.persona}` : "";
+    const seedText = [seed?.card, seed?.persona, lore].filter(Boolean).join("\n");
     const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
-    for (const add of result.npcAdds) {
-        npcs[add.key] = { name: add.name, appearance: add.appearance, lora: "", blocked: false };
-    }
+    for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "", blocked: false };
 
     // user[] belongs to the editor: keep it when the old patch is this version
     // of the message, or when this is a continue of it.
@@ -143,13 +241,14 @@ async function track(msg, sendDate, runEpoch, { image }) {
 function enqueueTrack(msg, opts) {
     const runEpoch = epoch;
     const sendDate = msg.send_date;
-    trackerQueue(() => (runEpoch === epoch ? track(msg, sendDate, runEpoch, opts) : null)).catch((err) => fail(err, runEpoch));
+    trackerQueue(() => (runEpoch === epoch ? withStatus("Tracking outfits…", (say) => track(msg, sendDate, runEpoch, opts, say)) : null))
+        .catch((err) => fail(err, runEpoch));
 }
 
 /** Renders one image for the message and attaches it the way the built-in SD extension does. */
-function enqueueImage(msg, { characters, visible, scene, ar }, runEpoch = epoch) {
+function enqueueImage(msg, { characters, visible, count, scene, ar }, runEpoch = epoch) {
     const sendDate = msg.send_date;
-    comfyQueue(async () => {
+    comfyQueue(() => withStatus("Drawing the image…", async (say) => {
         if (runEpoch !== epoch) return;
         const { signal } = controller;
         const s = getSettings();
@@ -173,7 +272,7 @@ function enqueueImage(msg, { characters, visible, scene, ar }, runEpoch = epoch)
                 return;
             }
         }
-        const positive = buildPositivePrompt(s.prepend_prompt, chars, npcs, outfits, scene);
+        const positive = buildPositivePrompt(s.prepend_prompt, count, chars, npcs, outfits, scene);
         const [width, height] = SIZES[ar] ?? SIZES.portrait;
         const seed = Math.floor(Math.random() * 2 ** 32);
         const text = s.workflow.trim() || (await loadDefaultWorkflowText());
@@ -184,7 +283,7 @@ function enqueueImage(msg, { characters, visible, scene, ar }, runEpoch = epoch)
             throw new Error(`Workflow is not valid JSON: ${err.message}`);
         }
         const workflow = fillWorkflow(template, workflowValues(s, { positive, width, height, seed }));
-        const url = await render(s, workflow, { signal });
+        const url = await retry(() => render(s, workflow, { signal }), signal, say);
 
         if (runEpoch !== epoch) return;
         const c = ctx();
@@ -196,12 +295,12 @@ function enqueueImage(msg, { characters, visible, scene, ar }, runEpoch = epoch)
         extra.inline_image = !(extra.media.length && !extra.inline_image);
         extra.media.push({
             url, type: "image", source: "generated", title: positive,
-            [MODULE]: { characters: chars, visible, scene, ar, seed },
+            [MODULE]: { characters: chars, visible, count, scene, ar, seed },
         });
         extra.media_index = extra.media.length - 1;
         c.appendMediaToMessage(msg, $(`#chat .mes[mesid="${index}"]`));
         await c.saveChat();
-    }).catch((err) => fail(err, runEpoch));
+    })).catch((err) => fail(err, runEpoch));
 }
 
 function fail(err, runEpoch) {
@@ -216,7 +315,7 @@ export function rerun(index) {
     if (message) enqueueTrack(message, { image: "rerun" });
 }
 
-/** New image button: no LLM; reuse the last image's characters/visible/scene/ar with the outfits at that message. */
+/** New image button: no LLM; reuse the last image's characters/visible/count/scene/ar with the outfits at that message. */
 export function newImage(index) {
     const message = ctx().chat[index];
     const last = message?.extra?.media?.findLast((m) => m[MODULE])?.[MODULE];

@@ -6,11 +6,15 @@ After every bot message a separate, cheap "tracker" LLM receives the current NPC
 
 - `add_npc`: a new named character, with permanent looks (hair, eyes, body) and their current outfit.
 - `set_outfit`: someone explicitly changed clothes. Each call must quote the message as evidence; calls whose quote is not in the text are rejected.
-- `generate_image`: who is visible, which of their outfit tags show in this shot, and a scene (framing, pose, location, lighting).
+- `generate_image`: who is visible, the count tags (`1girl, solo`), which of their outfit tags show in this shot, and a scene (framing, pose, location, lighting).
 
-The image prompt is assembled by code: `prepend, (lora, appearance, visible outfit) per character, scene`. The visible outfit is the stored outfit cut down to the tags the LLM listed for this shot, in the stored wording; an empty list means no clothes show. When a character has no list, or nothing listed is in their outfit, the image is skipped with a warning; Re-run asks again. The LLM never writes hair colour or clothing into an image prompt, so looks stay consistent across the chat.
+The image prompt is assembled by code: `prepend, count, (lora, appearance, visible outfit) per character, scene`. Count tags the LLM also puts in the scene are dropped from it. The visible outfit is the stored outfit cut down to the tags the LLM listed for this shot, in the stored wording; an empty list means no clothes show. When a character has no list, or nothing listed is in their outfit, the image is skipped with a warning; Re-run asks again. The LLM never writes hair colour or clothing into an image prompt, so looks stay consistent across the chat.
+
+On the first tracked message the tracker also reads the character card. Every run also gets the lorebook entries SillyTavern would activate at that message (a dry-run scan, so sticky and cooldown timers are untouched), so a character described only in a lorebook gets their looks from there. Clothes from the card or lorebook are only a default: when the messages show a character in other clothes, those replace the default garments.
 
 Outfits are stored as a small patch on each message, so swipes, deleted messages, branches and Continue all give the right state automatically. Images go into the message's built-in gallery (`extra.media`), so ST's image swipes work as usual.
+
+While the tracker or ComfyUI works, a ComfyState toast stays up saying what runs: *Tracking outfits…*, *Drawing the image…* or *Syncing NPCs…*. Network errors, timeouts, rate limits (429) and server errors (5xx, including Anthropic's 529 overload) are retried twice, 2 s and 4 s apart, and the toast shows each retry. A rejected request (bad key, invalid workflow), a ComfyUI node error and a render that exceeds the ComfyUI timeout fail at once with an error toast.
 
 ## Install
 
@@ -69,6 +73,7 @@ Prompts are comma-separated booru tags; models that want prose prompts are not s
 
 **ComfyState NPCs** in the wand menu (beside the chat input) opens the NPCs of the open chat. Each NPC is one row with its name, a ⚠ count of unknown tags and its current outfit; tap a row to edit its appearance, current outfit and LoRA.
 
+- **Sync** sends the card(s), persona, the active lorebook entries and the last 10 messages to the tracker LLM: it adds every named character missing from the list and corrects outfits those messages contradict (for example card clothes the story has replaced). No image. Corrected outfits are recorded on the last message like an editor edit.
 - Editing an outfit records it on the last message and wins over the tracker's guess for that message.
 - Deleting an NPC (after a confirmation) blocks the name: the tracker will not add it again in this chat.
 - Tags that are not Danbooru general tags are flagged with a small picker; choosing a suggestion replaces the tag. They are only flagged, never removed: an unknown tag like `green sundress` still means something to the text encoder.
