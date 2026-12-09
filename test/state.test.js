@@ -168,3 +168,10 @@ test("18. visible_outfit \"\" is no error; a missing field is reported", () => {
   assert.deepEqual(r.image.visible, { anna: "" });
   assert.deepEqual(r.rejected.map((x) => x.reason), ["no visible_outfit for bob"]);
 });
+
+test("19. evidence quoting card tags matches underscores written as spaces", () => {
+  const add = (evidence) => apply([{ name: "add_npc", input: { name: "Ena", appearance: "braid", outfit: "black blouse", evidence } }],
+    { seedText: "Tags: very_long_hair, dark_blue_hair, single_braided_hair" });
+  assert.equal(add("very long hair, dark blue hair").npcAdds.length, 1);
+  assert.equal(add("very_long_hair, dark_blue_hair").npcAdds.length, 1);
+});

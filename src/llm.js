@@ -1,4 +1,4 @@
-// Anthropic Messages transport: one tool-use call, plus a /v1/models lookup for the key check.
+// Anthropic Messages transport: a tool-use exchange (answered with "ok" until the model stops), plus a /v1/models lookup for the key check.
 
 const ANTHROPIC_VERSION = "2023-06-01";
 
@@ -87,6 +87,9 @@ async function exchange(s, endpoint, init, signal) {
     return data;
 }
 
+// Some models (Haiku) make one tool call per response and wait for its result.
+const MAX_ROUNDS = 6;
+
 export async function callTools(s, { system, user, tools, signal }) {
     const endpoint = endpointUrl(s.llm_url, "messages");
     const model = String(s.llm_model || "").trim();
@@ -102,19 +105,39 @@ export async function callTools(s, { system, user, tools, signal }) {
         tools,
         ...(s.llm_disable_thinking ? { thinking: { type: "disabled" } } : {}),
     };
-    const data = await exchange(s, endpoint, {
-        method: "POST",
-        body: JSON.stringify(body),
-        headers: { "content-type": "application/json" },
-    }, signal);
-
-    const calls = (Array.isArray(data.content) ? data.content : [])
-        .filter(b => b?.type === "tool_use")
-        .map(({ name, input }) => ({ name, input }));
-    const warning = data.stop_reason === "max_tokens"
-        ? "The LLM reply was cut off by the token limit; raise llm_max_tokens."
-        : null;
-    return { calls, warning };
+    const calls = [];
+    for (let round = 1; ; round++) {
+        let data;
+        try {
+            data = await exchange(s, endpoint, {
+                method: "POST",
+                body: JSON.stringify(body),
+                headers: { "content-type": "application/json" },
+            }, signal);
+        } catch (err) {
+            // Round 1 fails as before (and retries); later rounds keep what earlier ones returned.
+            if (round === 1 || signal?.aborted) throw err;
+            return { calls, warning: `LLM round ${round} failed, kept the calls from earlier rounds: ${err.message}` };
+        }
+        const content = Array.isArray(data.content) ? data.content : [];
+        const uses = content.filter(b => b?.type === "tool_use");
+        console.info("[ComfyState]", `LLM round ${round}: stop_reason ${data.stop_reason}, ${uses.length} tool calls`);
+        calls.push(...uses.map(({ name, input }) => ({ name, input })));
+        if (data.stop_reason === "max_tokens") {
+            return { calls, warning: "The LLM reply was cut off by the token limit; raise llm_max_tokens." };
+        }
+        // generate_image is the tracker's last step: no round just to hear the model stop.
+        if (data.stop_reason !== "tool_use" || !uses.length || uses.some(u => u.name === "generate_image")) {
+            return { calls, warning: null };
+        }
+        if (round === MAX_ROUNDS) {
+            return { calls, warning: `The LLM was still making tool calls after ${MAX_ROUNDS} rounds; some calls may be missing.` };
+        }
+        body.messages.push(
+            { role: "assistant", content },
+            { role: "user", content: uses.map(u => ({ type: "tool_result", tool_use_id: u.id, content: "ok" })) },
+        );
+    }
 }
 
 export async function listModels(s, signal) {

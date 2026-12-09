@@ -99,7 +99,7 @@ async function testTools() {
             ...result.rejected.map((r) => `${r.tool} rejected: ${r.reason}`),
         ].filter(Boolean);
         if (problems.length) toastr.error(`Failed: ${problems.join("; ")}. Details in the console.`, "ComfyState");
-        else toastr.success(`Passed: ${calls.length} tool calls in one response.`, "ComfyState");
+        else toastr.success(`Passed: ${calls.length} tool calls.`, "ComfyState");
     } catch (err) {
         toastr.error(err.message, "ComfyState");
     }

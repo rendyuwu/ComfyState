@@ -17,7 +17,7 @@ export const TOOLS = [
   { name: "set_outfit",
     description: "Call ONLY when PREVIOUS MESSAGE or NEW MESSAGE explicitly changes what a character in NPC STATE is wearing or how it is worn, or reveals a garment missing from their outfit. Replace the whole outfit; copy unchanged items from NPC STATE word for word.",
     input_schema: { type: "object", required: ["name", "outfit", "evidence"], properties: {
-      name: { type: "string" }, outfit: { type: "string", description: OUTFIT },
+      name: { type: "string" }, outfit: { type: "string", description: `${OUTFIT} Drop every garment the change replaces; never keep a replaced garment as a covered layer.` },
       evidence: { type: "string", description: "Short exact quote from PREVIOUS MESSAGE or NEW MESSAGE describing the change. One continuous span, no ellipsis." } } } },
   { name: "generate_image",
     description: "Illustrate the NEW MESSAGE. Call at most once.",
@@ -71,7 +71,7 @@ export function suggestTags(tag, known, limit = 5) {
   return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => h.t); // sort is stable
 }
 
-const norm = (t) => String(t ?? "").toLowerCase().replace(/["'“”‘’`*]/g, "").replace(/\s+/g, " ");
+const norm = (t) => String(t ?? "").toLowerCase().replace(/["'“”‘’`*]/g, "").replace(/_/g, " ").replace(/\s+/g, " ");
 
 // Every piece (split at "..."/"…", >= 3 chars) must occur in source, and at least one must exist.
 function hasEvidence(evidence, source) {

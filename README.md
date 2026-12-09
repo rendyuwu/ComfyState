@@ -2,7 +2,7 @@
 
 A SillyTavern extension that keeps track of how the characters in a roleplay look and what they wear, and illustrates each bot message through ComfyUI.
 
-After every bot message a separate, cheap "tracker" LLM receives the current NPC state and the new message, and answers with tool calls in one response:
+After every bot message a separate, cheap "tracker" LLM receives the current NPC state and the new message, and answers with tool calls:
 
 - `add_npc`: a new named character, with permanent looks (hair, eyes, body) and their current outfit.
 - `set_outfit`: someone explicitly changed clothes. Each call must quote the message as evidence; calls whose quote is not in the text are rejected.
@@ -25,7 +25,8 @@ Extensions → Install extension → paste this repository's URL. Or clone it in
 Any endpoint that speaks the Anthropic Messages API with tools (`POST /v1/messages`). The endpoint field accepts `https://host`, `https://host/v1` or the full `.../v1/messages` URL. Messages are tracked once an endpoint and a model are set.
 
 - **Check key** lists the endpoint's models in the picker under the model field.
-- **Test tools** sends one built-in seeding example and passes when a single response contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote and visible outfit checks out. Some models or gateways only make one tool call per response; those don't work with this extension.
+- **Test tools** sends one built-in seeding example and passes when the reply contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote and visible outfit checks out.
+- Models that make one tool call per response (Haiku often does) get `ok` back for each call and are asked again, up to 6 rounds; the tracker stops at `generate_image`. Each round resends the whole prompt. A failed round after the first is not retried: the calls from earlier rounds are kept and a warning shows. The browser console logs `stop_reason` and the call count per round.
 - Thinking is disabled by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Turn the option off only if the endpoint rejects the field.
 - The API key is stored **in plain text** in SillyTavern's `settings.json`. Use a key with a spending limit.
 
@@ -98,7 +99,7 @@ If the file is missing, tracking still works; tags are just not singularised or 
 
 ## Development
 
-No build step. Tests cover the pure logic in `src/state.js` and the ComfyUI model list:
+No build step. Tests cover the pure logic in `src/state.js`, the tool-call rounds in `src/llm.js` and the ComfyUI model list:
 
 ```
 node --test
