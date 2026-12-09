@@ -1,0 +1,58 @@
+<div id="comfystate_settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>ComfyState</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <label class="checkbox_label"><input id="comfystate_enabled" type="checkbox" /> <span>Enabled</span></label>
+
+            <h4>Tracker LLM (Anthropic Messages API)</h4>
+            <label for="comfystate_llm_url">Endpoint</label>
+            <input id="comfystate_llm_url" class="text_pole" type="text" placeholder="https://api.anthropic.com" />
+            <label for="comfystate_llm_auth">Auth header</label>
+            <select id="comfystate_llm_auth" class="text_pole">
+                <option value="x-api-key">x-api-key</option>
+                <option value="bearer">Authorization: Bearer</option>
+            </select>
+            <label for="comfystate_llm_key">API key</label>
+            <input id="comfystate_llm_key" class="text_pole" type="password" autocomplete="off" />
+            <small>Stored in plain text in SillyTavern's settings.json.</small>
+            <label for="comfystate_llm_model">Model</label>
+            <input id="comfystate_llm_model" class="text_pole" type="text" list="comfystate_llm_models" placeholder="claude-haiku-5-5" />
+            <datalist id="comfystate_llm_models"></datalist>
+            <label class="checkbox_label"><input id="comfystate_llm_cors_proxy" type="checkbox" /> <span>Send through SillyTavern's CORS proxy (needs <code>enableCorsProxy: true</code> in config.yaml)</span></label>
+            <label class="checkbox_label"><input id="comfystate_llm_disable_thinking" type="checkbox" /> <span>Disable thinking (turn off only if the model rejects the field)</span></label>
+            <div class="flex-container flexGap5">
+                <label>Max tokens <input id="comfystate_llm_max_tokens" class="text_pole" type="number" min="256" /></label>
+                <label>Timeout (ms) <input id="comfystate_llm_timeout_ms" class="text_pole" type="number" min="1000" /></label>
+            </div>
+            <div class="flex-container flexGap5">
+                <div id="comfystate_check_key" class="menu_button">Check key</div>
+                <div id="comfystate_test_tools" class="menu_button">Test tools</div>
+            </div>
+            <label for="comfystate_system_prompt">System prompt</label>
+            <textarea id="comfystate_system_prompt" class="text_pole textarea_compact" rows="8"></textarea>
+            <div id="comfystate_restore_prompt" class="menu_button">Restore default</div>
+
+            <h4>ComfyUI</h4>
+            <label for="comfystate_comfy_host">Host</label>
+            <div class="flex-container flexGap5">
+                <input id="comfystate_comfy_host" class="text_pole flex1" type="text" placeholder="http://127.0.0.1:8188" />
+                <div id="comfystate_test_comfy" class="menu_button">Test</div>
+            </div>
+            <label>Timeout per image (ms) <input id="comfystate_comfy_timeout_ms" class="text_pole" type="number" min="10000" /></label>
+            <label for="comfystate_workflow">Workflow (API format JSON; empty = bundled default)</label>
+            <textarea id="comfystate_workflow" class="text_pole textarea_compact" rows="4" placeholder="{ ... }"></textarea>
+            <div id="comfystate_load_workflow" class="menu_button">Load default workflow</div>
+            <label for="comfystate_prepend_prompt">Prepend (quality tags)</label>
+            <textarea id="comfystate_prepend_prompt" class="text_pole textarea_compact" rows="2"></textarea>
+            <label for="comfystate_negative_prompt">Negative prompt</label>
+            <textarea id="comfystate_negative_prompt" class="text_pole textarea_compact" rows="2"></textarea>
+
+            <h4>NPCs in this chat</h4>
+            <small>LoRA only takes effect when the workflow has a LoraTagLoader node; otherwise <code>&lt;lora:...&gt;</code> is just prompt text.</small>
+            <div id="comfystate_npcs"></div>
+        </div>
+    </div>
+</div>

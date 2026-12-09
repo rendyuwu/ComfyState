@@ -1,0 +1,12 @@
+{
+    "display_name": "ComfyState",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "author": "rendyuwu",
+    "version": "0.1.0",
+    "homePage": "https://github.com/rendyuwu/ComfyState",
+    "description": "Tracks NPC looks and outfits with a tool-calling LLM and illustrates bot messages through ComfyUI.",
+    "auto_update": false
+}
