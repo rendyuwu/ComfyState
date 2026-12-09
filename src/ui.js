@@ -52,10 +52,18 @@ function setField(selector, value) {
     $(selector).val(value).trigger("input");
 }
 
+/** A picker, not a second copy of the setting: picking an entry writes the text field, which stays the one source. */
+function fillPicker(selector, models, source, button) {
+    $(selector).empty().append(
+        $("<option value=''>").text(models.length ? `Pick a model from ${source} (${models.length})` : `No models from ${source} (press ${button})`),
+        models.map((m) => $("<option>").val(m).text(m)),
+    );
+}
+
 async function checkKey() {
     try {
         const models = await listModels(getSettings());
-        $("#comfystate_llm_models").empty().append(models.map((id) => $("<option>").val(id)));
+        fillPicker("#comfystate_llm_model_list", models, "the endpoint", "Check key");
         toastr.success(`Key works: ${models.length} models.`, "ComfyState");
     } catch (err) {
         toastr.error(err.message, "ComfyState");
@@ -100,10 +108,7 @@ async function testTools() {
 /** Fills the model picker from ComfyUI; returns the filenames (empty when unreachable). */
 async function refreshCheckpoints() {
     const models = await listCheckpoints(getSettings().comfy_host);
-    $("#comfystate_checkpoint_list").empty().append(
-        $("<option value=''>").text(models.length ? `Pick a model from ComfyUI (${models.length})` : "No models from ComfyUI (press Test)"),
-        models.map((m) => $("<option>").val(m).text(m)),
-    );
+    fillPicker("#comfystate_checkpoint_list", models, "ComfyUI", "Test");
     return models;
 }
 
@@ -246,11 +251,12 @@ export async function initUI() {
     $("#comfystate_check_key").on("click", checkKey);
     $("#comfystate_test_tools").on("click", testTools);
     $("#comfystate_test_comfy").on("click", testComfy);
-    // A picker, not a second copy of the setting: the text field stays the one source.
-    $("#comfystate_checkpoint_list").on("change", function () {
-        if (this.value) setField("#comfystate_checkpoint", this.value);
-        this.value = "";
-    });
+    for (const [picker, field] of [["#comfystate_checkpoint_list", "#comfystate_checkpoint"], ["#comfystate_llm_model_list", "#comfystate_llm_model"]]) {
+        $(picker).on("change", function () {
+            if (this.value) setField(field, this.value);
+            this.value = "";
+        });
+    }
     refreshCheckpoints(); // not awaited: an offline ComfyUI must not hold up the panel
     $("#comfystate_restore_prompt").on("click", () => setField("#comfystate_system_prompt", DEFAULT_SYSTEM_PROMPT));
     $("#comfystate_load_workflow").on("click", async () => {

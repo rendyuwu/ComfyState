@@ -20,7 +20,7 @@ Extensions → Install extension → paste this repository's URL. Or clone it in
 
 Any endpoint that speaks the Anthropic Messages API with tools (`POST /v1/messages`). The endpoint field accepts `https://host`, `https://host/v1` or the full `.../v1/messages` URL. Messages are tracked once an endpoint and a model are set.
 
-- **Check key** lists the endpoint's models (fills the model field's suggestions).
+- **Check key** lists the endpoint's models in the picker under the model field.
 - **Test tools** sends one built-in seeding example and passes when a single response contains an accepted `add_npc` and a `generate_image` with a scene, and every evidence quote and visible outfit checks out. Some models or gateways only make one tool call per response; those don't work with this extension.
 - Thinking is disabled by default (`thinking: { type: "disabled" }`): with thinking on, seeding replies get cut off at `max_tokens`. Turn the option off only if the endpoint rejects the field.
 - The API key is stored **in plain text** in SillyTavern's `settings.json`. Use a key with a spending limit.

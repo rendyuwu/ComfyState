@@ -19,8 +19,8 @@
             <input id="comfystate_llm_key" class="text_pole" type="password" autocomplete="off" />
             <small>Stored in plain text in SillyTavern's settings.json.</small>
             <label for="comfystate_llm_model">Model</label>
-            <input id="comfystate_llm_model" class="text_pole" type="text" list="comfystate_llm_models" placeholder="claude-haiku-5-5" />
-            <datalist id="comfystate_llm_models"></datalist>
+            <input id="comfystate_llm_model" class="text_pole" type="text" placeholder="claude-haiku-5-5" />
+            <select id="comfystate_llm_model_list" class="text_pole" title="Models from the endpoint's /v1/models; Check key reloads the list"><option value="">No models from the endpoint (press Check key)</option></select>
             <label class="checkbox_label"><input id="comfystate_llm_cors_proxy" type="checkbox" /> <span>Send through SillyTavern's CORS proxy (needs <code>enableCorsProxy: true</code> in config.yaml)</span></label>
             <label class="checkbox_label"><input id="comfystate_llm_disable_thinking" type="checkbox" /> <span>Disable thinking (turn off only if the model rejects the field)</span></label>
             <div class="flex-container flexGap5">
