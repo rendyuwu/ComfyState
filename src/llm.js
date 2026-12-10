@@ -6,11 +6,7 @@ const ANTHROPIC_VERSION = "2023-06-01";
 function endpointUrl(base, leaf) {
     const root = String(base || "").trim().replace(/\/+$/, "").replace(/\/v1(\/messages)?$/, "");
     if (!root) throw new Error("LLM endpoint URL is not set.");
-    try {
-        new URL(root);
-    } catch {
-        throw new Error(`LLM endpoint URL is not a valid URL: ${root}`);
-    }
+    if (!URL.canParse(root)) throw new Error(`LLM endpoint URL is not a valid URL: ${root}`);
     return `${root}/v1/${leaf}`;
 }
 

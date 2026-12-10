@@ -6,42 +6,21 @@ import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage, setUserOu
 
 const ctx = () => SillyTavern.getContext();
 
-// [selector, settings key, kind]
-const FIELDS = [
-    ["#comfystate_enabled", "enabled", "checkbox"],
-    ["#comfystate_llm_url", "llm_url", "text"],
-    ["#comfystate_llm_auth", "llm_auth", "select"],
-    ["#comfystate_llm_key", "llm_key", "text"],
-    ["#comfystate_llm_model", "llm_model", "select"],
-    ["#comfystate_llm_cors_proxy", "llm_cors_proxy", "checkbox"],
-    ["#comfystate_llm_thinking", "llm_thinking", "select"],
-    ["#comfystate_llm_max_tokens", "llm_max_tokens", "int"],
-    ["#comfystate_llm_timeout_ms", "llm_timeout_ms", "int"],
-    ["#comfystate_system_prompt", "system_prompt", "text"],
-    ["#comfystate_comfy_host", "comfy_host", "text"],
-    ["#comfystate_comfy_timeout_ms", "comfy_timeout_ms", "int"],
-    ["#comfystate_workflow", "workflow", "text"],
-    ["#comfystate_checkpoint", "checkpoint", "select"],
-    ["#comfystate_steps", "steps", "int"],
-    ["#comfystate_cfg", "cfg", "float"],
-    ["#comfystate_sampler", "sampler", "text"],
-    ["#comfystate_scheduler", "scheduler", "text"],
-    ["#comfystate_denoise", "denoise", "float"],
-    ["#comfystate_prepend_prompt", "prepend_prompt", "text"],
-    ["#comfystate_negative_prompt", "negative_prompt", "text"],
-];
+// Every setting has a field #comfystate_<key>; the default's type decides how its value is read.
+// Numbers are integers except these, whose defaults happen to be whole.
+const FLOATS = ["cfg", "denoise"];
 
 function bindFields() {
     const s = getSettings();
-    for (const [selector, key, kind] of FIELDS) {
-        const $el = $(selector);
-        if (!$el.length) console.warn("[ComfyState] Field selector matched nothing:", selector);
-        if (kind === "checkbox") $el.prop("checked", !!s[key]);
+    for (const [key, fallback] of Object.entries(defaults)) {
+        const $el = $(`#comfystate_${key}`);
+        if (!$el.length) console.warn("[ComfyState] No field for setting:", key);
+        if (typeof fallback === "boolean") $el.prop("checked", !!s[key]);
         else $el.val(s[key]);
-        $el.on(kind === "checkbox" || kind === "select" ? "change" : "input", function () {
-            if (kind === "checkbox") s[key] = this.checked;
-            else if (kind === "int") s[key] = Number.parseInt(this.value, 10) || defaults[key];
-            else if (kind === "float") s[key] = Number.parseFloat(this.value) || defaults[key];
+        // input fires for text, number, select and checkbox alike.
+        $el.on("input", function () {
+            if (typeof fallback === "boolean") s[key] = this.checked;
+            else if (typeof fallback === "number") s[key] = (FLOATS.includes(key) ? Number(this.value) : Math.trunc(this.value)) || fallback;
             else s[key] = this.value;
             ctx().saveSettingsDebounced();
         });

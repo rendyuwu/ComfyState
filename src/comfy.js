@@ -13,10 +13,8 @@ const trim = (host) => String(host).replace(/\/+$/, "");
 
 /** fetch with a per-request deadline; a caller abort is rethrown untouched. Network errors and timeouts are retryable. */
 async function req(url, opts = {}, ms = CALL_MS, signal) {
-    const signals = [AbortSignal.timeout(ms)];
-    if (signal) signals.push(signal);
     try {
-        return await fetch(url, { ...opts, signal: AbortSignal.any(signals) });
+        return await fetch(url, { ...opts, signal: AbortSignal.any([AbortSignal.timeout(ms), signal].filter(Boolean)) });
     } catch (err) {
         if (signal?.aborted) throw err;
         const why = err?.name === "TimeoutError" ? `timed out after ${ms / 1000}s` : err?.message || err;
@@ -71,8 +69,8 @@ export async function listCheckpoints(host) {
 }
 
 /** @returns {Promise<string>} prompt_id */
-export async function submit(host, workflow, signal) {
-    const res = await req(`${trim(host)}/prompt`, {
+async function submit(host, workflow, signal) {
+    const res = await req(`${host}/prompt`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: workflow }),
@@ -91,7 +89,7 @@ export async function submit(host, workflow, signal) {
 }
 
 /** @returns {Promise<{filename: string, subfolder: string}>} first output image */
-export async function poll(host, promptId, timeoutMs, signal) {
+async function poll(host, promptId, timeoutMs, signal) {
     const deadline = Date.now() + timeoutMs;
     let lastErr = null;
 
@@ -99,7 +97,7 @@ export async function poll(host, promptId, timeoutMs, signal) {
         await sleep(POLL_MS, signal);
         let entry;
         try {
-            const res = await req(`${trim(host)}/history/${promptId}`, {}, CALL_MS, signal);
+            const res = await req(`${host}/history/${promptId}`, {}, CALL_MS, signal);
             if (res.ok) entry = (await res.json())[promptId];
         } catch (err) {
             if (signal?.aborted) throw err;
@@ -124,9 +122,9 @@ export async function poll(host, promptId, timeoutMs, signal) {
 }
 
 /** Best effort: drop the job from the queue and interrupt it if running. */
-export async function cancel(host, promptId) {
+async function cancel(host, promptId) {
     const post = (path, body) =>
-        req(`${trim(host)}${path}`, {
+        req(`${host}${path}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
@@ -135,10 +133,10 @@ export async function cancel(host, promptId) {
     await post("/interrupt", { prompt_id: promptId });
 }
 
-export function buildImageUrl(host, { filename, subfolder }) {
+function buildImageUrl(host, { filename, subfolder }) {
     const params = new URLSearchParams({ filename, type: "output" });
     if (subfolder) params.set("subfolder", subfolder);
-    return `${trim(host)}/view?${params}`;
+    return `${host}/view?${params}`;
 }
 
 async function downscale(blob) {
