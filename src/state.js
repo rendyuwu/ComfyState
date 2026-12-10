@@ -151,14 +151,22 @@ export function buildPositivePrompt(prepend, count, characters, npcs, outfits, s
     .filter(Boolean).join(", ");
 }
 
-// The outfit's own tags (wording, order) that `visible` lists; "" lists nothing.
+// Whole-body states: whatever part of the body is in frame shows them, so the LLM's list cannot drop them.
+const WHOLE_BODY = new Set(["nude", "completely nude"]);
+
+// The outfit's own tags (wording, order) that `visible` lists, plus any WHOLE_BODY tags; "" lists nothing.
 // null when there is no list or nothing listed is in the outfit: what shows is unknown.
 export function visibleOutfit(outfit, visible, known) {
-  if (visible === "") return "";
   if (typeof visible !== "string") return null;
   const keep = new Set(visible.split(", "));
-  const tags = String(outfit ?? "").split(",").map((t) => t.trim()).filter((t) => keep.has(normalizeTags(t, known)));
-  return tags.length ? tags.join(", ") : null;
+  let listed = 0;
+  const tags = String(outfit ?? "").split(",").map((t) => t.trim()).filter(Boolean).filter((t) => {
+    const n = normalizeTags(t, known);
+    if (!keep.has(n)) return WHOLE_BODY.has(n);
+    listed++;
+    return true;
+  });
+  return listed || visible === "" ? tags.join(", ") : null;
 }
 
 // split/join, not String.replace: replace would read "$&" in a prompt as a pattern.

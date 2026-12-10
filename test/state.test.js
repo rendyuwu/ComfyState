@@ -159,6 +159,13 @@ test("17. visibleOutfit keeps stored wording and order; \"\" lists nothing; no l
   assert.equal(visibleOutfit(outfit, "red scarf", null), null);
 });
 
+test("17b. visibleOutfit keeps nude and completely nude even when visible omits them; a list matching nothing is still null", () => {
+  assert.equal(visibleOutfit("one earring, Nude", "one earring", null), "one earring, Nude");
+  assert.equal(visibleOutfit("completely_nude", "", null), "completely_nude");
+  assert.equal(visibleOutfit("white blouse, blue jeans, topless", "white blouse", null), "white blouse");
+  assert.equal(visibleOutfit("black thighhighs, nude", "red scarf", null), null);
+});
+
 test("18. visible_outfit \"\" is no error; a missing field is reported", () => {
   const npcs = { anna, bob: { name: "Bob", appearance: "1boy", lora: "" } };
   const r = apply([{ name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit: "" }, { name: "Bob" }], scene: "upper body" } }],
