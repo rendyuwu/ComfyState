@@ -101,11 +101,25 @@ function npcState(npcs, outfits) {
     return `## NPC STATE\n${lines.join("\n") || "(none yet)"}`;
 }
 
+/**
+ * The message before `index`; for the first AI reply, also the greeting(s) before the first user
+ * message. Greetings are never tracked, so their clothes reach NPC STATE through this turn.
+ */
+export function previousMessages(chat, index) {
+    const said = (m) => !m.is_system && m.mes;
+    const prev = chat.slice(0, index).findLast(said);
+    if (!prev) return [];
+    const firstUser = chat.findIndex((m) => m.is_user && !m.is_system);
+    const firstReply = firstUser >= 0 && firstUser < index && !chat.slice(firstUser, index).some((m) => !m.is_user && !m.is_system);
+    const greetings = firstReply ? chat.slice(0, firstUser).filter((m) => said(m) && m !== prev) : [];
+    return [...greetings, prev];
+}
+
 function buildUserBlock({ npcs, outfits, seed, lore, prev, msg }) {
     const parts = [npcState(npcs, outfits)];
     if (seed) parts.push(`## CHARACTER CARD\n${seed.card}`, `## PERSONA\n${seed.persona}`);
     if (lore) parts.push(`## WORLD INFO\n${lore}`);
-    if (prev) parts.push(`## PREVIOUS MESSAGE (${prev.name})\n${prev.mes}`);
+    for (const p of prev) parts.push(`## PREVIOUS MESSAGE (${p.name})\n${p.mes}`);
     parts.push(`## NEW MESSAGE (${msg.name})\n${msg.mes}`);
     return parts.join("\n\n");
 }
@@ -224,8 +238,7 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     let index = locate(msg, sendDate);
     if (index < 0) return;
     const outfits = outfitsAt(c.chat, index - 1);
-    let prev = null;
-    for (let i = index - 1; i >= 0 && !prev; i--) if (!c.chat[i].is_system && c.chat[i].mes) prev = c.chat[i];
+    const prev = previousMessages(c.chat, index);
 
     const user = buildUserBlock({ npcs, outfits, seed, lore, prev, msg });
     const [known, { calls, warning }] = await Promise.all([
@@ -243,7 +256,7 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     }
     if (warning) toastr.error(warning, "ComfyState");
 
-    const messageText = [prev?.mes, mes].filter(Boolean).join("\n");
+    const messageText = [...prev.map((p) => p.mes), mes].join("\n");
     const seedText = [seed?.card, seed?.persona, lore].filter(Boolean).join("\n");
     const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
     for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
@@ -359,6 +372,8 @@ function onRendered(index, type) {
     const message = ctx().chat[index];
     if (!s.enabled || !s.llm_url || !s.llm_model) return;
     if (!message || message.is_user || message.is_system || !message.mes) return;
+    // Greetings (new chat, group members, card edit) are the starting scenario: the first AI reply is the first turn.
+    if (type === "first_message") return;
     // Already tracked. An editor-only patch has no ops and does not count.
     const patch = message.extra?.[MODULE];
     if (patch?.send_date === message.send_date && Array.isArray(patch.ops)) return;
