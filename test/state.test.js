@@ -166,6 +166,20 @@ test("17b. visibleOutfit keeps nude and completely nude even when visible omits 
   assert.equal(visibleOutfit("black thighhighs, nude", "red scarf", null), null);
 });
 
+test("17c. a nude visible_outfit renders even when the outfit still lists clothes; no second whole-body tag", () => {
+  assert.equal(visibleOutfit("white oversized shirt, no bra, apron", "nude", null), "nude");
+  assert.equal(visibleOutfit("black choker", "nude, black choker", null), "black choker, nude");
+  assert.equal(visibleOutfit("nude", "completely nude", null), "nude");
+});
+
+test("17d. a nude visible_outfit the outfit lacks is recorded as the new outfit, keeping listed garments", () => {
+  const img = (visible_outfit) => ({ name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit }], scene: "full body" } });
+  const r = apply([img("nude, black choker, red scarf")], { npcs: { anna }, outfits: { anna: "white shirt, black choker, apron" } });
+  assert.deepEqual(r.ops, [{ name: "anna", outfit: "black choker, nude" }]);
+  assert.deepEqual(r.rejected.map((x) => x.reason), ["not in anna's outfit: red scarf"]);
+  assert.deepEqual(apply([img("nude")], { npcs: { anna }, outfits: { anna: "completely nude" } }).ops, []);
+});
+
 test("18. visible_outfit \"\" is no error; a missing field is reported", () => {
   const npcs = { anna, bob: { name: "Bob", appearance: "1boy", lora: "" } };
   const r = apply([{ name: "generate_image", input: { characters: [{ name: "Anna", visible_outfit: "" }, { name: "Bob" }], scene: "upper body" } }],

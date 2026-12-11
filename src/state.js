@@ -138,7 +138,13 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
     const now = Object.assign(Object.create(null), outfits);
     for (const op of ops) now[op.name] = op.outfit;
     for (const [k, tags] of Object.entries(image.visible)) {
-      const have = new Set(normalizeTags(now[k], known).split(", "));
+      let have = new Set(normalizeTags(now[k], known).split(", "));
+      // A WHOLE_BODY tag the outfit lacks is an undress set_outfit missed: record it, keeping the listed garments.
+      if (tags.split(", ").some((t) => WHOLE_BODY.has(t)) && ![...have].some((t) => WHOLE_BODY.has(t))) {
+        const outfit = visibleOutfit(now[k], tags, known);
+        ops.push({ name: k, outfit });
+        have = new Set(outfit.split(", "));
+      }
       const missing = tags.split(", ").filter((t) => t && !have.has(t));
       if (missing.length) reject("generate_image", { name: k, visible_outfit: tags }, `not in ${k}'s outfit: ${missing.join(", ")}`);
     }
@@ -155,17 +161,21 @@ export function buildPositivePrompt(prepend, count, characters, npcs, outfits, s
 const WHOLE_BODY = new Set(["nude", "completely nude"]);
 
 // The outfit's own tags (wording, order) that `visible` lists, plus any WHOLE_BODY tags; "" lists nothing.
-// null when there is no list or nothing listed is in the outfit: what shows is unknown.
+// A WHOLE_BODY tag only `visible` has still shows: applyToolCalls records it, but a user edit or an older image can lack it.
+// null when there is no list or nothing listed is in the outfit or WHOLE_BODY: what shows is unknown.
 export function visibleOutfit(outfit, visible, known) {
   if (typeof visible !== "string") return null;
   const keep = new Set(visible.split(", "));
-  let listed = 0;
+  let listed = 0, whole = false;
   const tags = String(outfit ?? "").split(",").map((t) => t.trim()).filter(Boolean).filter((t) => {
     const n = normalizeTags(t, known);
+    if (WHOLE_BODY.has(n)) whole = true;
     if (!keep.has(n)) return WHOLE_BODY.has(n);
     listed++;
     return true;
   });
+  const body = [...keep].find((t) => WHOLE_BODY.has(t));
+  if (body) { listed++; if (!whole) tags.push(body); }
   return listed || visible === "" ? tags.join(", ") : null;
 }
 
