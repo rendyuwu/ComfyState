@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getNpcs, initTracker, previousMessages } from "../src/tracker.js";
+import { getNpcs, initTracker, previousMessages, rerun } from "../src/tracker.js";
 
 test("getNpcs drops NPCs older versions kept as blocked, so they can be added again", () => {
   const chatMetadata = { comfystate: { npcs: {
@@ -54,4 +54,33 @@ test("the first AI reply also gets the greetings as previous messages; later rep
   assert.deepEqual(previousMessages([ena], 0), []);
   // A user message with no text (attachment only) leaves the greeting as the previous message: not listed twice.
   assert.deepEqual(previousMessages([ena, { name: "User", is_user: true, mes: "" }, reply], 2), [ena]);
+});
+
+test("Re-run shows the LLM the outfit edited on that message, the one the image is drawn with", async (t) => {
+  const msg = { name: "Hazuki", mes: "Hazuki knocks on the table.", send_date: 5,
+    extra: { comfystate: { send_date: 5, ops: [{ name: "hazuki", outfit: "red hoodie" }], user: [{ name: "hazuki", outfit: "blue sailor dress" }] } } };
+  globalThis.SillyTavern = { getContext: () => ({
+    chat: [msg],
+    chatMetadata: { comfystate: { npcs: { hazuki: { name: "Shibata Hazuki", appearance: "short hair", lora: "" } } } },
+    extensionSettings: { comfystate: { llm_url: "http://llm", llm_model: "m", system_prompt: "" } },
+    substituteParams: (x) => x,
+    getWorldInfoPrompt: async () => ({ worldInfoBefore: "", worldInfoAfter: "", anBefore: [], anAfter: [], worldInfoDepth: [] }),
+    saveChat: async () => {},
+  }) };
+  const $toast = { find: () => ({ text: () => {} }) };
+  // The run ends with "did not ask for an image"; waiting for it keeps the run inside this test.
+  let ended;
+  const done = new Promise((resolve) => { ended = resolve; });
+  globalThis.toastr = { info: (text) => (/did not ask/.test(text) ? ended() : $toast), clear: () => {}, error: () => {}, warning: () => {} };
+  t.mock.method(console, "info", () => {});
+  let sent;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (!init?.body) return new Response("", { status: 404 }); // tag list
+    sent = JSON.parse(init.body).messages[0].content;
+    return new Response(JSON.stringify({ stop_reason: "end_turn", content: [] }));
+  });
+  rerun(0);
+  await done;
+  assert.match(sent, /Shibata Hazuki \|.*outfit: blue sailor dress/);
+  assert.deepEqual(msg.extra.comfystate.user, [{ name: "hazuki", outfit: "blue sailor dress" }]);
 });

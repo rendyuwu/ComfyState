@@ -238,6 +238,8 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     let index = locate(msg, sendDate);
     if (index < 0) return;
     const outfits = outfitsAt(c.chat, index - 1);
+    // Kept editor edits win at render, so the LLM must pick visible_outfit tags from them.
+    for (const op of keptUser(msg, image)) outfits[op.name] = op.outfit;
     const prev = previousMessages(c.chat, index);
 
     const user = buildUserBlock({ npcs, outfits, seed, lore, prev, msg });
@@ -261,12 +263,8 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
     for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
 
-    // user[] belongs to the editor: keep it when the old patch is this version
-    // of the message, or when this is a continue of it.
-    const old = msg.extra?.[MODULE];
-    const keepUser = image === "if-none" || old?.send_date === msg.send_date;
     msg.extra ??= {};
-    msg.extra[MODULE] = { send_date: msg.send_date, ops: result.ops, user: keepUser ? old?.user ?? [] : [] };
+    msg.extra[MODULE] = { send_date: msg.send_date, ops: result.ops, user: keptUser(msg, image) };
     await c.saveChat();
     if (runEpoch !== epoch) return;
     onChange();
@@ -277,6 +275,13 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     }
     if (image === "if-none" && msg.extra.media?.length) return;
     enqueueImage(msg, result.image, runEpoch);
+}
+
+// user[] belongs to the editor: keep it when the old patch is this version
+// of the message, or when this is a continue of it.
+function keptUser(msg, image) {
+    const old = msg.extra?.[MODULE];
+    return image === "if-none" || old?.send_date === msg.send_date ? old?.user ?? [] : [];
 }
 
 function enqueueTrack(msg, opts) {
