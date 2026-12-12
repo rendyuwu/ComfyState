@@ -56,12 +56,15 @@ test("the first AI reply also gets the greetings as previous messages; later rep
   assert.deepEqual(previousMessages([ena, { name: "User", is_user: true, mes: "" }, reply], 2), [ena]);
 });
 
-test("Re-run shows the LLM the outfit edited on that message, the one the image is drawn with", async (t) => {
+test("Re-run shows the LLM the outfit edited on that message; NPC STATE gives gender as its own field", async (t) => {
   const msg = { name: "Hazuki", mes: "Hazuki knocks on the table.", send_date: 5,
     extra: { comfystate: { send_date: 5, ops: [{ name: "hazuki", outfit: "red hoodie" }], user: [{ name: "hazuki", outfit: "blue sailor dress" }] } } };
   globalThis.SillyTavern = { getContext: () => ({
     chat: [msg],
-    chatMetadata: { comfystate: { npcs: { hazuki: { name: "Shibata Hazuki", appearance: "short hair", lora: "" } } } },
+    chatMetadata: { comfystate: { npcs: {
+      hazuki: { name: "Shibata Hazuki", appearance: "short hair", lora: "" },
+      mira: { name: "Mira", gender: "girl", appearance: "long hair", lora: "" },
+    } } },
     extensionSettings: { comfystate: { llm_url: "http://llm", llm_model: "m", system_prompt: "" } },
     substituteParams: (x) => x,
     getWorldInfoPrompt: async () => ({ worldInfoBefore: "", worldInfoAfter: "", anBefore: [], anAfter: [], worldInfoDepth: [] }),
@@ -82,5 +85,8 @@ test("Re-run shows the LLM the outfit edited on that message, the one the image 
   rerun(0);
   await done;
   assert.match(sent, /Shibata Hazuki \|.*outfit: blue sailor dress/);
+  // The name stays bare: "Mira (girl)" would read as a name and break the LLM's name matching.
+  assert.match(sent, /^- Mira \| gender: girl \| appearance: long hair \| outfit: \(unknown\)$/m);
+  assert.match(sent, /^- Shibata Hazuki \| appearance:/m);
   assert.deepEqual(msg.extra.comfystate.user, [{ name: "hazuki", outfit: "blue sailor dress" }]);
 });

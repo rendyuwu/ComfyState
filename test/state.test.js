@@ -61,7 +61,7 @@ test("6. add_npc then set_outfit for the same name: both applied in order", () =
     { name: "add_npc", input: { name: "Mira", appearance: "1girl", outfit: "apron", evidence: "mira wears a sundress" } },
     { name: "set_outfit", input: { name: "mira", outfit: "sundress", evidence: "Mira wears a sundress" } },
   ], { messageText: "Mira wears a sundress" });
-  assert.deepEqual(r.npcAdds, [{ key: "mira", name: "Mira", appearance: "1girl" }]);
+  assert.deepEqual(r.npcAdds, [{ key: "mira", name: "Mira", gender: "", appearance: "1girl" }]);
   assert.deepEqual(r.ops, [{ name: "mira", outfit: "apron" }, { name: "mira", outfit: "sundress" }]);
   assert.deepEqual(r.rejected, []);
 });
@@ -72,7 +72,7 @@ test("7. generate_image drops unknown names, ignores a second call", () => {
     { name: "generate_image", input: { characters: ["Anna", "Zed", "Bob", "anna"], count: "1girl, solo", scene: "standing, smile", ar: "bogus" } },
     { name: "generate_image", input: { characters: ["Anna"], scene: "second", ar: "square" } },
   ], { npcs });
-  assert.deepEqual(r.image, { characters: ["anna"], visible: {}, count: "1girl, solo", scene: "standing, smile", ar: "portrait" });
+  assert.deepEqual(r.image, { characters: ["anna"], visible: {}, count: "1girl, solo", scene: "standing, smile", ar: "portrait", rating: null, action: "" });
   assert.equal(apply([{ name: "generate_image", input: { characters: [], scene: "_" } }]).image, null);
   assert.equal(apply([{ name: "set_outfit", input: { name: "constructor", outfit: "x", evidence: "constructor" } }], { messageText: "constructor" }).ops.length, 0);
 });
@@ -83,11 +83,11 @@ test("7b. count tags the LLM also put in scene leave the scene", () => {
   assert.equal(r.image.scene, "cowboy shot, smile");
 });
 
-test("8. buildPositivePrompt order: prepend, count, characters, scene; no doubled commas", () => {
-  const npcs = { anna: { lora: "", appearance: "long hair" }, bob: { lora: "<lora:b:1>", appearance: "short hair" } };
-  assert.equal(buildPositivePrompt("masterpiece", "1girl, 1boy", ["anna", "bob"], npcs, { anna: "dress" }, "smile"),
-    "masterpiece, 1girl, 1boy, long hair, dress, <lora:b:1>, short hair, smile");
-  assert.equal(buildPositivePrompt("", undefined, ["anna"], npcs, {}, ""), "long hair");
+test("8. buildPositivePrompt: one character stays one tag list; action goes on its own line", () => {
+  const npcs = { anna: { name: "Anna", gender: "girl", lora: "", appearance: "long hair" } };
+  assert.equal(buildPositivePrompt("masterpiece", { characters: ["anna"], count: "1girl, solo", scene: "smile" }, npcs, { anna: "dress" }),
+    "masterpiece, 1girl, solo, long hair, dress, smile");
+  assert.equal(buildPositivePrompt("", { characters: ["anna"], scene: "", action: "Anna waves." }, npcs, {}), "long hair\nAnna waves.");
 });
 
 test("9. fillWorkflow: numbers stay numbers, awkward prompts survive", () => {
@@ -126,7 +126,7 @@ test("14. recorded reply: appearance normalized, outfit kept, empty outfit rejec
     { name: "add_npc", input: { name: "Elena", appearance: "1girl, long hair, braids, freckles", outfit: "green sundress, leather sandals", evidence: "Elena wore a green sundress" } },
     { name: "set_outfit", input: { name: "Elena", outfit: "_, ,", evidence: "she took it all off" } },
   ], { messageText, known });
-  assert.deepEqual(r.npcAdds, [{ key: "elena", name: "Elena", appearance: "1girl, long hair, braid, freckles" }]);
+  assert.deepEqual(r.npcAdds, [{ key: "elena", name: "Elena", gender: "", appearance: "1girl, long hair, braid, freckles" }]);
   assert.deepEqual(r.ops, [{ name: "elena", outfit: "green sundress, leather sandals" }]);
   assert.deepEqual(r.rejected.map((x) => x.tool), ["set_outfit"]);
 });
@@ -194,4 +194,40 @@ test("19. evidence quoting card tags matches underscores written as spaces", () 
     { seedText: "Tags: very_long_hair, dark_blue_hair, single_braided_hair" });
   assert.equal(add("very long hair, dark blue hair").npcAdds.length, 1);
   assert.equal(add("very_long_hair, dark_blue_hair").npcAdds.length, 1);
+});
+
+test("20. rating: a valid one is kept, goes after prepend and replaces the prepend's rating tags", () => {
+  const rating = (r) => apply([{ name: "generate_image", input: { characters: [], count: "1girl", scene: "smile", rating: r } }]).image.rating;
+  assert.equal(rating(" Explicit "), "explicit");
+  assert.equal(rating("r18"), null);
+  assert.equal(rating(undefined), null);
+  const build = (r) => buildPositivePrompt("masterpiece, Safe, score_7,", { characters: [], count: "1girl, solo", scene: "smile", rating: r }, {}, {});
+  assert.equal(build("explicit"), "masterpiece, score_7, explicit, 1girl, solo, smile");
+  assert.equal(build(null), "masterpiece, Safe, score_7, 1girl, solo, smile");
+});
+
+test("21. two or more characters: one line each, name and gender label first, then scene and action lines", () => {
+  const npcs = {
+    anna: { name: "Anna", gender: "girl", lora: "", appearance: "long hair, blonde hair" },
+    bob: { name: "Bob", gender: "other", lora: "<lora:b:1>", appearance: "short hair" },
+  };
+  assert.equal(
+    buildPositivePrompt("masterpiece", { characters: ["anna", "bob"], count: "1girl, 1other", scene: "sitting, cafe", rating: "safe", action: "Anna hands Bob a cup." },
+      npcs, { anna: "white dress", bob: "" }),
+    "masterpiece, safe, 1girl, 1other\nAnna, a girl with long hair, blonde hair, wearing white dress.\n<lora:b:1> Bob with short hair.\nsitting, cafe\nAnna hands Bob a cup.");
+});
+
+test("22. parentheses in tags are escaped; escaped ones and the prepend are left alone", () => {
+  assert.equal(buildPositivePrompt("(chibi:2)", { characters: [], count: "1girl", scene: "star (sky), >:(, hood \\(clothing\\)" }, {}, {}),
+    "(chibi:2), 1girl, star \\(sky\\), >:\\(, hood \\(clothing\\)");
+});
+
+test("23. add_npc keeps a valid gender, else none; action keeps its case with whitespace collapsed", () => {
+  const gender = (g) => apply([{ name: "add_npc", input: { name: "Mira", gender: g, appearance: "short hair", outfit: "apron", evidence: "Mira waves" } }],
+    { messageText: "Mira waves" }).npcAdds[0].gender;
+  assert.equal(gender("girl"), "girl");
+  assert.equal(gender("Boy"), "boy");
+  assert.equal(gender("woman"), "");
+  const r = apply([{ name: "generate_image", input: { characters: [], count: "2girls", scene: "cafe", action: "  Rin pours tea\nfor  Kaito. " } }]);
+  assert.equal(r.image.action, "Rin pours tea for Kaito.");
 });

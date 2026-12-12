@@ -6,11 +6,15 @@ export const npcKey = (name) => String(name).trim().toLowerCase();
 
 const OUTFIT = "Comma-separated tags for everything known they wear right now, head to toe, covered layers included; underwear once the text mentions it or it comes into view; topless or bottomless when partly undressed; \"nude\" when wearing nothing. One garment per tag: exact type with colour, material or pattern, e.g. \"black dolphin shorts\", not \"black shorts\".";
 
+export const RATINGS = ["safe", "sensitive", "nsfw", "explicit"];
+export const GENDERS = ["girl", "boy", "other"];
+
 export const TOOLS = [
   { name: "add_npc",
     description: "Register a character who appears in the story and is not in NPC STATE yet. Only named or recurring characters. When CHARACTER CARD or WORLD INFO describes them, take their looks and default clothes from there.",
-    input_schema: { type: "object", required: ["name", "appearance", "outfit", "evidence"], properties: {
+    input_schema: { type: "object", required: ["name", "gender", "appearance", "outfit", "evidence"], properties: {
       name: { type: "string" },
+      gender: { type: "string", enum: GENDERS, description: "girl or boy the way booru count tags use them (any age); other for anyone not human." },
       appearance: { type: "string", description: "Comma-separated Danbooru tags for permanent looks only, as specific as possible: hair length, hair colour, hairstyle, bangs, eye colour, skin, build, distinctive marks, glasses always worn. NEVER clothing or subjective tags." },
       outfit: { type: "string", description: `${OUTFIT} CHARACTER CARD and WORLD INFO clothes are only a default: when the messages show them in other clothes, use those and drop the default garments they replace; never keep a replaced garment as a covered layer. Rewrite card tags one garment per tag: "white floral sundress", not "sundress, floral print".` },
       evidence: { type: "string", description: "Short exact quote from the provided text that supports this. One continuous span, no ellipsis." } } } },
@@ -21,12 +25,14 @@ export const TOOLS = [
       evidence: { type: "string", description: "Short exact quote from PREVIOUS MESSAGE or NEW MESSAGE describing the change. One continuous span, no ellipsis." } } } },
   { name: "generate_image",
     description: "Illustrate the NEW MESSAGE. Call at most once.",
-    input_schema: { type: "object", required: ["characters", "count", "scene"], properties: {
+    input_schema: { type: "object", required: ["characters", "count", "scene", "rating"], properties: {
       characters: { type: "array", description: "Characters from NPC STATE or your add_npc calls who are visible in the image.", items: { type: "object", required: ["name", "visible_outfit"], properties: {
         name: { type: "string" },
         visible_outfit: { type: "string", description: "Tags copied word for word from this character's outfit (NPC STATE after your add_npc and set_outfit calls) that show in this framing. Leave out what the framing cuts off or anything covers (other clothes, a blanket, a desk, another character). \"\" when none of it shows." } } } },
       count: { type: "string", description: "Comma-separated count tags for who is in the image, matching characters, e.g. \"1girl, solo\" or \"1girl, 1boy\". Only here, never in scene." },
-      scene: { type: "string", description: "Comma-separated tags: exactly one framing tag (portrait, upper body, cowboy shot, full body), then pose, action, expression, location, lighting. NEVER count tags, looks (hair, eyes, body shape), clothing or subjective tags." },
+      scene: { type: "string", description: "Comma-separated tags: exactly one framing tag (portrait, upper body, cowboy shot, full body), then pose, action, expression, location, lighting. NEVER count tags, looks (hair, eyes, body shape), clothing or subjective tags. No restyling tags (high contrast, colorful, monochrome, greyscale, lineart, sketch, blurry, depth of field, wet, anime screenshot, simple background) unless the text describes exactly that look. A concrete location with things in it (classroom, desk, window), not just \"indoors\"." },
+      rating: { type: "string", enum: RATINGS, description: "The most explicit thing the image shows, as Danbooru rates it: safe (nothing sexual), sensitive (suggestive: underwear, swimsuit, revealing clothes, breast or ass focus), nsfw (nudity without exposed genitals, such as nipples or a bare ass; groping, heavy kissing, implied sex), explicit (exposed pussy, penis or anus; sex acts; cum or pussy juice)." },
+      action: { type: "string", description: "Only with two or more characters: one or two short plain English sentences saying who does what to whom and who is on the left or right, every character by name, no pronouns. \"\" with one character." },
       ar: { type: "string", enum: ["portrait", "square", "landscape"], description: "Image shape: portrait = tall, landscape = wide. Not the framing." } } } },
 ];
 
@@ -101,8 +107,10 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
       else {
         const appearance = normalizeTags(input.appearance, known), outfit = normalizeTags(input.outfit, known);
         if (!appearance || !outfit) { reject(tool, input, "empty appearance or outfit"); continue; }
-        cur[key] = { name, appearance, lora: "" };
-        npcAdds.push({ key, name, appearance });
+        const gender = String(input.gender ?? "").trim().toLowerCase();
+        const g = GENDERS.includes(gender) ? gender : "";
+        cur[key] = { name, gender: g, appearance, lora: "" };
+        npcAdds.push({ key, name, gender: g, appearance });
         ops.push({ name: key, outfit });
       }
     } else if (tool === "set_outfit") {
@@ -130,7 +138,12 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
         if (typeof c?.visible_outfit === "string") visible[k] = normalizeTags(c.visible_outfit, known);
         else reject(tool, c, `no visible_outfit for ${k}`);
       }
-      image = { characters, visible, count, scene, ar: AR.includes(input.ar) ? input.ar : "portrait" };
+      const r = String(input.rating ?? "").trim().toLowerCase();
+      image = {
+        characters, visible, count, scene, ar: AR.includes(input.ar) ? input.ar : "portrait",
+        rating: RATINGS.includes(r) ? r : null,
+        action: String(input.action ?? "").replace(/\s+/g, " ").trim(),
+      };
     } else reject(tool, input, "unknown tool");
   }
   // visible_outfit may only pick from the outfit as of this response; unknown tags are reported (dropped at render).
@@ -152,9 +165,30 @@ export function applyToolCalls(calls, { npcs, outfits, messageText, seedText, kn
   return { npcAdds, ops, image, rejected };
 }
 
-export function buildPositivePrompt(prepend, count, characters, npcs, outfits, scene) {
-  return [prepend, count, ...characters.map((k) => [npcs[k].lora, npcs[k].appearance, outfits[k]].filter(Boolean).join(", ")), scene]
-    .filter(Boolean).join(", ");
+const LABEL = { girl: "a girl", boy: "a boy" }; // "other" gets no label: no article fits every non-human
+
+// ComfyUI reads "(x)" as weighting, and Anima learned booru tags with escaped parentheses: "star \(sky\)".
+const esc = (t) => String(t ?? "").replace(/(?<!\\)[()]/g, "\\$&");
+
+// Prepend is the user's text: weights stay as written; its rating tags yield to the image's rating.
+export function buildPositivePrompt(prepend, { characters, count, scene, rating, action }, npcs, outfits) {
+  const head = [
+    ...String(prepend ?? "").split(",").map((t) => t.trim()).filter((t) => t && !(rating && RATINGS.includes(t.toLowerCase()))),
+    rating, esc(count),
+  ].filter(Boolean).join(", ");
+  if (characters.length < 2) {
+    const looks = characters.map((k) => [npcs[k].lora, esc(npcs[k].appearance), esc(outfits[k])].filter(Boolean).join(", "));
+    return [[head, ...looks, esc(scene)].filter(Boolean).join(", "), esc(action)].filter(Boolean).join("\n");
+  }
+  // Two or more: one line per character, name first, so the encoder ties looks and clothes to the right person.
+  const lines = characters.map((k) => {
+    const n = npcs[k];
+    let line = LABEL[n.gender] ? `${esc(n.name)}, ${LABEL[n.gender]}` : esc(n.name);
+    if (n.appearance) line += ` with ${esc(n.appearance)}`;
+    if (outfits[k]) line += `, wearing ${esc(outfits[k])}`;
+    return [n.lora, `${line}.`].filter(Boolean).join(" ");
+  });
+  return [head, ...lines, esc(scene), esc(action)].filter(Boolean).join("\n");
 }
 
 // Whole-body states: whatever part of the body is in frame shows them, so the LLM's list cannot drop them.

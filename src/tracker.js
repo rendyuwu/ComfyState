@@ -97,7 +97,7 @@ async function seedSources() {
 
 function npcState(npcs, outfits) {
     const lines = Object.entries(npcs)
-        .map(([key, n]) => `- ${n.name} | appearance: ${n.appearance} | outfit: ${outfits[key] || "(unknown)"}`);
+        .map(([key, n]) => `- ${n.name}${n.gender ? ` | gender: ${n.gender}` : ""} | appearance: ${n.appearance} | outfit: ${outfits[key] || "(unknown)"}`);
     return `## NPC STATE\n${lines.join("\n") || "(none yet)"}`;
 }
 
@@ -208,7 +208,7 @@ export function sync() {
         const result = applyToolCalls(calls, {
             npcs, outfits, messageText: recent.map((m) => m.mes).join("\n"), seedText: [seed.card, seed.persona, lore].join("\n"), known,
         });
-        for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
+        for (const { key, ...npc } of result.npcAdds) npcs[key] = { ...npc, lora: "" };
         for (const op of result.ops) setUserOutfit(c.chat, op.name, op.outfit);
         await c.saveChat();
         onChange();
@@ -261,7 +261,7 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     const messageText = [...prev.map((p) => p.mes), mes].join("\n");
     const seedText = [seed?.card, seed?.persona, lore].filter(Boolean).join("\n");
     const result = applyToolCalls(calls, { npcs, outfits, messageText, seedText, known });
-    for (const a of result.npcAdds) npcs[a.key] = { name: a.name, appearance: a.appearance, lora: "" };
+    for (const { key, ...npc } of result.npcAdds) npcs[key] = { ...npc, lora: "" };
 
     msg.extra ??= {};
     msg.extra[MODULE] = { send_date: msg.send_date, ops: result.ops, user: keptUser(msg, image) };
@@ -292,7 +292,7 @@ function enqueueTrack(msg, opts) {
 }
 
 /** Renders one image for the message and attaches it the way the built-in SD extension does. */
-function enqueueImage(msg, { characters, visible, count, scene, ar }, runEpoch = epoch) {
+function enqueueImage(msg, { characters, visible, count, scene, ar, rating, action }, runEpoch = epoch) {
     const sendDate = msg.send_date;
     comfyQueue(() => withStatus("Drawing the image…", async (say) => {
         if (runEpoch !== epoch) return;
@@ -318,7 +318,7 @@ function enqueueImage(msg, { characters, visible, count, scene, ar }, runEpoch =
                 return;
             }
         }
-        const positive = buildPositivePrompt(s.prepend_prompt, count, chars, npcs, outfits, scene);
+        const positive = buildPositivePrompt(s.prepend_prompt, { characters: chars, count, scene, rating, action }, npcs, outfits);
         const [width, height] = SIZES[ar] ?? SIZES.portrait;
         const seed = Math.floor(Math.random() * 2 ** 32);
         const text = s.workflow.trim() || (await loadDefaultWorkflowText());
@@ -341,7 +341,7 @@ function enqueueImage(msg, { characters, visible, count, scene, ar }, runEpoch =
         extra.inline_image = !(extra.media.length && !extra.inline_image);
         extra.media.push({
             url, type: "image", source: "generated", title: positive,
-            [MODULE]: { characters: chars, visible, count, scene, ar, seed },
+            [MODULE]: { characters: chars, visible, count, scene, ar, rating, action, seed },
         });
         extra.media_index = extra.media.length - 1;
         c.appendMediaToMessage(msg, $(`#chat .mes[mesid="${index}"]`));

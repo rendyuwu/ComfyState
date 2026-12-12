@@ -1,4 +1,4 @@
-import { MODULE, TOOLS, outfitsAt, applyToolCalls, normalizeTags, suggestTags } from "./state.js";
+import { MODULE, TOOLS, GENDERS, outfitsAt, applyToolCalls, normalizeTags, suggestTags } from "./state.js";
 import { defaults, getSettings, DEFAULT_SYSTEM_PROMPT } from "./settings.js";
 import { callTools, listModels } from "./llm.js";
 import { systemStats, listCheckpoints } from "./comfy.js";
@@ -78,6 +78,8 @@ async function testTools() {
             warning,
             !result.npcAdds.length && "no add_npc accepted",
             !result.image?.scene && "no generate_image with a scene",
+            result.npcAdds.some((a) => !a.gender) && "add_npc without a gender",
+            result.image && !result.image.rating && "generate_image without a rating",
             ...result.rejected.map((r) => `${r.tool} rejected: ${r.reason}`),
         ].filter(Boolean);
         if (problems.length) toastr.error(`Failed: ${problems.join("; ")}. Details in the console.`, "ComfyState");
@@ -163,6 +165,11 @@ export async function renderEditor() {
                 ),
                 $("<small class='comfystate-preview'>").text(outfit || "No outfit yet"),
             ),
+            $("<small>").text("Gender"),
+            $("<select class='text_pole' data-field='gender'>").append(
+                $("<option value=''>").text("Unknown"),
+                ...GENDERS.map((g) => $("<option>").val(g).text(g)),
+            ).val(npc.gender ?? ""),
             $("<small>").text("Appearance"),
             $("<textarea class='text_pole textarea_compact' rows='3' data-field='appearance'>").val(npc.appearance),
             tagHints(known, badAppearance, "appearance"),
