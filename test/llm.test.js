@@ -155,3 +155,11 @@ test("chatTurn uses the gen_* settings; an empty gen_model throws", async (t) =>
   await assert.rejects(chatTurn({ ...g, gen_model: " " }, { ...args, messages: [userMsg("hi")] }), /NPC generator model is not set/);
   assert.equal(bodies.length, 1);
 });
+
+test("chatTurn: an aborted signal cancels the request in flight", async (t) => {
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason))));
+  const ac = new AbortController();
+  const p = chatTurn(g, { system: "", context: "", messages: [userMsg("hi")], tools: [], onTool: async () => ({ content: "" }), signal: ac.signal });
+  ac.abort();
+  await assert.rejects(p, { name: "AbortError" });
+});

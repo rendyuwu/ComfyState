@@ -3,8 +3,9 @@ import { defaults, getSettings, systemPrompt, DEFAULT_SYSTEM_PROMPT } from "./se
 import { callTools, listModels } from "./llm.js";
 import { systemStats, listCheckpoints } from "./comfy.js";
 import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage, setUserOutfit, sync } from "./tracker.js";
-import { getCast, getThread, clearThread, sendMessage, commitDraft, rejectDraft, removeCast, existsInChat } from "./generator.js";
+import { getCast, getThread, clearThread, sendMessage, commitDraft, rejectDraft, removeCast, existsInChat, editReply } from "./generator.js";
 import { importLedger, ledgerSummary } from "./cast.js";
+import { copyText } from "../../../../utils.js";
 
 const ctx = () => SillyTavern.getContext();
 
@@ -309,7 +310,19 @@ function openNpcEditor() {
 // ---- NPC generator (popup from the wand menu) ----
 
 let genThread = null;
-let genChatId = null;
+let editing = null; // { index, text }: the log entry being edited and its unsaved text
+let converter = null;
+
+/**
+ * Chat markdown, sanitized: model and author text never reach the DOM as raw HTML.
+ * MESSAGE_SANITIZE applies ST's chat rules (external media blocked unless allowed, classes prefixed); no <style>, id or
+ * data-* either, so a reply can neither restyle the page nor pose as the popup's own controls.
+ */
+function markdown(text) {
+    const { showdown, DOMPurify } = SillyTavern.libs;
+    converter ??= new showdown.Converter({ tables: true, strikethrough: true, simpleLineBreaks: true, literalMidWordUnderscores: true, disableForced4SpacesIndentedSublists: true });
+    return DOMPurify.sanitize(converter.makeHtml(text), { MESSAGE_SANITIZE: true, FORBID_TAGS: ["style"], FORBID_ATTR: ["id"], ALLOW_DATA_ATTR: false });
+}
 
 function openGenerator() {
     const { callGenericPopup, POPUP_TYPE, chatId } = ctx();
@@ -322,35 +335,38 @@ function openGenerator() {
         toastr.info("Open a chat first.", "ComfyState");
         return;
     }
-    genChatId = chatId;
     genThread = getThread(chatId);
+    editing = null;
     const $clear = $("<div class='menu_button menu_button_icon' title='Clear this discussion'>")
         .append("<i class='fa-solid fa-trash'></i>")
         .on("click", () => {
             if (genThread.busy) return;
-            clearThread(genChatId);
-            genThread = getThread(genChatId);
+            editing = null;
+            clearThread(genThread.chatId);
+            genThread = getThread(genThread.chatId);
             renderGenerator();
         });
-    const $input = $("<textarea id='comfystate_gen_input' class='text_pole textarea_compact' rows='3'>")
-        .attr("placeholder", "Describe the NPC you need, or answer the pitch. Ctrl+Enter sends.")
+    // Enter follows ST's "Send on Enter" setting; Ctrl/Cmd+Enter always sends, Shift+Enter is a newline.
+    const $input = $("<textarea id='comfystate_gen_input' class='text_pole' rows='1'>")
+        .attr("placeholder", "Describe the NPC you need, or answer the pitch.")
         .on("keydown", (e) => {
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            if (e.key === "Enter" && !e.shiftKey && !e.originalEvent.isComposing && (e.ctrlKey || e.metaKey || ctx().shouldSendOnEnter())) {
                 e.preventDefault();
                 sendGenerator();
             }
         });
+    const $send = $("<div id='comfystate_gen_send' class='menu_button menu_button_icon' title='Send'><i class='fa-solid fa-paper-plane'></i></div>")
+        .on("click", () => (genThread.busy ? genThread.abort?.abort() : sendGenerator()));
     const $root = $("<div id='comfystate_gen'>").append(
         $("<div class='flex-container alignItemsCenter'>").append($("<h3 class='flex1'>").text("New NPC"), $clear),
-        $("<div class='comfystate-gen-log'>"),
+        $("<div class='comfystate-gen-log'>").on("click", "[data-act]", onLogAction),
         $("<div class='comfystate-gen-draft'>")
             .on("click", ".comfystate-gen-accept", acceptDraft)
             .on("click", ".comfystate-gen-reject", () => {
                 rejectDraft(genThread);
                 renderGenerator();
             }),
-        $input,
-        $("<div id='comfystate_gen_send' class='menu_button'>").text("Send").on("click", sendGenerator),
+        $("<div class='comfystate-gen-composer'>").append($input, $send),
     );
     // Not awaited: show() puts the popup into the DOM synchronously, and renderGenerator looks the root up there.
     callGenericPopup($root, POPUP_TYPE.TEXT, "", { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
@@ -360,37 +376,108 @@ function openGenerator() {
 function renderGenerator() {
     const $root = $("#comfystate_gen");
     if (!$root.length) return;
-    const prefix = { you: "You: ", ai: "AI: " };
-    const $log = $root.find(".comfystate-gen-log").empty().append(
-        genThread.log.map((e) => $(`<div class='comfystate-gen-msg comfystate-gen-${e.who}'>`).append(
-            prefix[e.who] ? $("<b>").text(prefix[e.who]) : null,
-            $("<span>").text(e.text),
-        )),
-        genThread.busy ? $("<small class='comfystate-gen-note'>").text("Thinking…") : null,
+    const { log, busy, draft: d } = genThread;
+    const lastYou = log.findLastIndex((e) => e.who === "you");
+    // Regenerate sits on the last reply, or on the last author message when its turn has no reply text.
+    const regenAt = busy || lastYou < 0 ? -1 : Math.max(lastYou, log.findLastIndex((e) => e.who === "ai"));
+    const $log = $root.find(".comfystate-gen-log");
+    const top = $log.scrollTop();
+    $log.empty().append(
+        log.length ? log.map((e, i) => messageView(e, i, busy, i === regenAt)) : $("<div class='comfystate-gen-empty'>").text("Describe the NPC you need, or ask for ideas."),
+        busy ? $("<div class='comfystate-gen-msg comfystate-gen-ai'>").append("<div class='comfystate-gen-bubble'><i class='fa-solid fa-ellipsis fa-beat-fade'></i></div>") : null,
     );
-    $log.scrollTop($log[0].scrollHeight);
-    const d = genThread.draft;
+    $log.scrollTop(editing ? top : $log[0].scrollHeight);
     const replaces = d && existsInChat(d.key);
-    $root.find(".comfystate-gen-draft").empty().append(d ? [
-        $("<pre>").text(d.sheet),
+    $root.find(".comfystate-gen-draft").empty().toggle(!!d).append(d ? [
+        $("<div class='flex-container alignItemsCenter flexGap5'>").append(
+            $("<b class='flex1'>").text(`Draft: ${d.name}`),
+            $("<div class='menu_button comfystate-gen-accept'>").text(replaces ? "Accept as update" : "Accept").toggleClass("disabled", busy),
+            $("<div class='menu_button comfystate-gen-reject'>").text("Reject").toggleClass("disabled", busy),
+        ),
         ...d.hot.map((h) => $("<small class='comfystate-unknown'>")
             .text(`⚠ HOT: ${h.item}, ${h.uses} of ${h.total} characters${h.reason ? ` — kept: ${h.reason}` : ", no reason given"}`)),
         replaces ? $("<small class='comfystate-unknown'>").text(`⚠ ${d.name} already exists in this chat. Accept makes this their updated sheet and replaces their appearance and outfit.`) : null,
-        $("<div class='flex-container flexGap5'>").append(
-            $("<div class='menu_button comfystate-gen-accept'>").text(replaces ? "Accept as update" : "Accept"),
-            $("<div class='menu_button comfystate-gen-reject'>").text("Reject"),
-        ).children().toggleClass("disabled", genThread.busy).end(),
+        $("<pre>").text(d.sheet),
     ] : []);
-    $("#comfystate_gen_send").toggleClass("disabled", genThread.busy);
+    $("#comfystate_gen_send").attr("title", busy ? "Stop" : "Send").find("i").toggleClass("fa-paper-plane", !busy).toggleClass("fa-stop", busy);
+}
+
+const act = (name, icon, title) => $(`<div class='comfystate-gen-act fa-solid ${icon}' data-act='${name}'>`).attr("title", title);
+
+function messageView(e, i, busy, regen) {
+    if (e.who === "note") return $("<div class='comfystate-gen-note'>").text(e.text);
+    const $msg = $(`<div class='comfystate-gen-msg comfystate-gen-${e.who}'>`).attr("data-i", i);
+    if (editing?.index === i) {
+        return $msg.addClass("comfystate-gen-editing").append(
+            $("<textarea class='text_pole'>").val(editing.text).on("input", function () { editing.text = this.value; }),
+            $("<div class='flex-container flexGap5'>").append(
+                $("<div class='menu_button' data-act='save'>").text(e.who === "you" ? "Send" : "Save"),
+                $("<div class='menu_button' data-act='cancel'>").text("Cancel"),
+            ),
+        );
+    }
+    // mes_text: ST's theme markdown styling; ST's .mes_text click handler needs a .mes ancestor, so it never fires here.
+    return $msg.append(
+        $("<div class='comfystate-gen-bubble mes_text'>").html(markdown(e.text)),
+        busy ? null : $("<div class='comfystate-gen-acts'>").append(
+            act("copy", "fa-copy", "Copy"),
+            act("edit", "fa-pen", e.who === "you" ? "Edit and resend" : "Edit"),
+            regen ? act("regen", "fa-rotate-right", "Regenerate") : null,
+        ),
+    );
+}
+
+// After an await, genThread may belong to another chat (the popup was reopened there); the follow-up then skips.
+async function onLogAction() {
+    const thread = genThread;
+    const i = Number($(this).closest("[data-i]").attr("data-i"));
+    const e = thread.log[i];
+    switch (this.dataset.act) {
+        case "copy":
+            await copyText(e.text);
+            toastr.info("Copied.", "ComfyState");
+            return;
+        case "edit":
+            if (thread.busy) return;
+            editing = { index: i, text: e.text };
+            renderGenerator();
+            $("#comfystate_gen .comfystate-gen-editing textarea").trigger("focus");
+            return;
+        case "cancel":
+            editing = null;
+            renderGenerator();
+            return;
+        case "save": {
+            const text = editing.text.trim();
+            if (!text || thread.busy) return; // an empty text block is a 400 from the API
+            editing = null;
+            if (e.who === "ai") {
+                editReply(thread, i, text);
+                renderGenerator();
+            } else if (!await sendMessage(thread, text, renderGenerator, i) && thread === genThread) {
+                editing = { index: i, text }; // failed or stopped: the old turn is back, keep the edit open
+                renderGenerator();
+            }
+            return;
+        }
+        case "regen": {
+            if (thread.busy) return;
+            editing = null;
+            const from = thread.log.findLastIndex((x) => x.who === "you");
+            await sendMessage(thread, thread.log[from].text, renderGenerator, from);
+        }
+    }
 }
 
 async function sendGenerator() {
     const $input = $("#comfystate_gen_input");
     const text = String($input.val()).trim();
     if (!text || genThread.busy) return;
+    editing = null;
     $input.val("");
-    const ok = await sendMessage(genThread, text, renderGenerator);
-    if (!ok && !$input.val()) $input.val(text);
+    const thread = genThread;
+    const ok = await sendMessage(thread, text, renderGenerator);
+    if (!ok && thread === genThread && !$input.val()) $input.val(text);
 }
 
 async function acceptDraft() {

@@ -152,9 +152,10 @@ function logRound(label, round, data, uses) {
  * One user turn of the NPC generator: runs rounds until the model stops, answering tool calls through `onTool`.
  * `messages` (Anthropic format) is extended in place with every assistant and tool_result message; `context` is sent
  * as a cached first block of the first message but never stored in `messages`.
+ * `signal` aborts the request in flight (Stop); the caller rolls back.
  * @returns {Promise<{ text: string, warning: string | null }>} text: the reply's text blocks of the last round.
  */
-export async function chatTurn(s, { system, context, messages, tools, onTool }) {
+export async function chatTurn(s, { system, context, messages, tools, onTool, signal }) {
     const model = String(s.gen_model || "").trim();
     if (!model) throw new Error("NPC generator model is not set.");
     const g = { ...s, llm_timeout_ms: s.gen_timeout_ms, llm_thinking: s.gen_thinking, timeout_section: "NPC generator" };
@@ -178,7 +179,7 @@ export async function chatTurn(s, { system, context, messages, tools, onTool }) 
             method: "POST",
             body: JSON.stringify(body),
             headers: { "content-type": "application/json" },
-        });
+        }, signal);
         const content = Array.isArray(data.content) ? data.content : [];
         const uses = content.filter(b => b?.type === "tool_use");
         logRound("NPC generator", round, data, uses);

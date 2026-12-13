@@ -83,7 +83,9 @@ Every bot message gets two buttons: **Re-run** (ask the tracker again; keeps you
 
 ## NPC generator
 
-**ComfyState New NPC** in the wand menu opens a discussion with a separate LLM about one new supporting character for the open chat. It uses the Tracker LLM's endpoint and key with its own model, thinking, max tokens and timeout (settings section *NPC generator*). Describe the character you need, or ask for ideas: it pitches 2–3 options, then proposes a full sheet once you pick one.
+**ComfyState New NPC** in the wand menu opens a discussion with a separate LLM about one new supporting character for the open chat. It uses the Tracker LLM's endpoint and key with its own model, thinking, max tokens and timeout (settings section *NPC generator*). Describe the character you need, or ask for ideas: it pitches 2–3 options, each with appearance, outfit, personality, kink, secret and why they fit the story, then proposes a full sheet once you pick one.
+
+The discussion reads like a chat: replies render as Markdown, Enter sends when SillyTavern's *Send on Enter* is on, and Ctrl+Enter always sends. While the generator works, the send button becomes **Stop**, which cancels the request and puts your text back. Every message has **Copy** and **Edit**: editing a reply changes what the generator reads from the next turn on; editing one of your messages sends it again and drops everything after it. **Regenerate** replaces the last reply.
 
 The generator reads the character card, persona, every enabled entry of the chat's lorebooks, the last 10 messages, everyone already in the chat and the usage stats below.
 
@@ -104,7 +106,7 @@ Nothing reaches the story until you decide. A sheet that passes shows below the 
 
 **Accept** adds the character to the NPC editor with the sheet's appearance and outfit, records the sheet in the usage stats, and adds the sheet to the roleplay prompt from the next reply on. The sheet is inserted as a system message right after the last visible message at the time you accepted, so the cached part of the prompt before it never changes, updates included. Hiding that message moves the sheet to the system prompt; deleting a message before it moves the sheet one message later. The sheet itself never changes; the NPC editor shows it read-only, and Delete removes it and every earlier sheet of that NPC from the prompt, together with its usage stats.
 
-The discussion lives in memory per chat and is lost on reload; **Clear** (trash icon) starts over. Only accepted sheets are saved, in the chat.
+The discussion is saved in the chat after every turn, so it survives a reload; **Clear** (trash icon) starts over. Going back to an earlier message (edit or regenerate) never removes an accepted NPC; Delete in the NPC editor does.
 
 ### Usage stats
 

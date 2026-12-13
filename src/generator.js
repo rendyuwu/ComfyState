@@ -29,10 +29,35 @@ function loadVocab() {
         }));
 }
 
-// In memory only: a discussion is lost on reload; accepted sheets live in chat metadata.
+// One thread per chat; the open chat's discussion is saved in its metadata between turns, so a reload keeps it.
 const threads = new Map();
-export const getThread = (chatId) => threads.get(chatId) ?? threads.set(chatId, { messages: [], log: [], draft: null, busy: false }).get(chatId);
-export const clearThread = (chatId) => threads.delete(chatId);
+
+/** `chatId` must be the open chat: a thread not in memory yet starts from the copy saved in its metadata. */
+export function getThread(chatId) {
+    let t = threads.get(chatId);
+    if (!t) threads.set(chatId, t = { messages: [], log: [], draft: null, ...structuredClone(ctx().chatMetadata[MODULE]?.gen), chatId, busy: false, abort: null });
+    return t;
+}
+
+export function clearThread(chatId) {
+    threads.delete(chatId);
+    const meta = ctx().chatMetadata[MODULE];
+    if (meta?.gen) {
+        delete meta.gen;
+        ctx().saveMetadata();
+    }
+}
+
+// A copy, taken between turns: an autosave during a turn would otherwise store half of it (a tool_use without its result).
+// Saved at once, not debounced: ST drops a pending debounced save when the author switches chats.
+// ponytail: the whole discussion (thinking, tool inputs, a draft per author turn) sits in the chat file until Clear; trim old turns if chat files grow too big.
+function persist(thread) {
+    const c = ctx();
+    if (thread.chatId !== c.chatId) return; // the author switched chats during the turn; it stays in memory for this session
+    const { messages, log, draft } = thread;
+    (c.chatMetadata[MODULE] ??= { npcs: {} }).gen = structuredClone({ messages, log, draft });
+    c.saveMetadata();
+}
 
 async function buildContext() {
     const c = ctx();
@@ -74,22 +99,50 @@ async function onTool(thread, name, input, onUpdate) {
 export const existsInChat = (key) => !!(getCast()[key] || getNpcs()[key]);
 
 // The author's next message merges into a trailing user message, so the model reads both at once.
+// Returns where the text went: messages[msg].content[block].
 function addUserText(thread, text) {
     const last = thread.messages.at(-1);
-    if (last?.role === "user") last.content.push({ type: "text", text });
-    else thread.messages.push({ role: "user", content: [{ type: "text", text }] });
+    if (last?.role === "user") return { msg: thread.messages.length - 1, block: last.content.push({ type: "text", text }) - 1 };
+    thread.messages.push({ role: "user", content: [{ type: "text", text }] });
+    return { msg: thread.messages.length - 1, block: 0 };
 }
 
-/** One author turn of the discussion; false when busy or failed (the thread is then as before). */
-export async function sendMessage(thread, text, onUpdate) {
+/** Takes the thread back to just before the author's turn at log index `i`: its text, every reply and note after it, and the draft it changed. An accepted sheet stays in the chat. */
+export function rewind(thread, i) {
+    const { msg, block, draft } = thread.log[i];
+    thread.log.length = i;
+    thread.messages.length = msg + 1;
+    // block > 0: the text was merged into a trailing user message (tool_result or rejection note), whose earlier blocks stay.
+    if (block) thread.messages[msg].content.length = block;
+    else thread.messages.pop();
+    thread.draft = draft;
+}
+
+/** Replaces the text of the reply at log index `i`; its thinking and tool calls stay. The model reads the edit from the next turn on (the cached prefix breaks there). */
+export function editReply(thread, i, text) {
+    if (thread.busy) return;
+    const e = thread.log[i];
+    const m = thread.messages[e.msg];
+    const at = m.content.findIndex((b) => b.type === "text");
+    m.content = m.content.flatMap((b, j) => (b.type !== "text" ? [b] : j === at ? [{ type: "text", text }] : []));
+    e.text = text;
+    persist(thread);
+}
+
+/**
+ * One author turn; false when busy, stopped or failed (the thread is then exactly as before).
+ * `from`: log index of an author turn to replace with this one; it and everything after it go (edit and resend, regenerate).
+ */
+export async function sendMessage(thread, text, onUpdate, from = thread.log.length) {
     if (thread.busy) return false;
     thread.busy = true;
-    const before = structuredClone(thread.messages);
-    const { draft } = thread;
-    const logLength = thread.log.length;
+    const abort = (thread.abort = new AbortController());
+    const saved = { messages: structuredClone(thread.messages), log: [...thread.log], draft: thread.draft };
     try {
-        addUserText(thread, text);
-        thread.log.push({ who: "you", text });
+        if (from < thread.log.length) rewind(thread, from);
+        const draft = thread.draft;
+        thread.log.push({ who: "you", text, ...addUserText(thread, text), draft });
+        const start = thread.log.length;
         onUpdate();
         const r = await chatTurn(getSettings(), {
             system: GENERATOR_PROMPT,
@@ -97,23 +150,25 @@ export async function sendMessage(thread, text, onUpdate) {
             messages: thread.messages,
             tools: GEN_TOOLS,
             onTool: (n, i) => onTool(thread, n, i, onUpdate),
+            signal: abort.signal,
         });
-        if (r.text) thread.log.push({ who: "ai", text: r.text });
-        else if (!r.warning && !thread.log.some((e, i) => i >= logLength && e.who === "note")) {
+        if (r.text) thread.log.push({ who: "ai", text: r.text, msg: thread.messages.findLastIndex((m) => m.role === "assistant") });
+        else if (!r.warning && !thread.log.slice(start).some((e) => e.who === "note")) {
             thread.log.push({ who: "note", text: "The generator returned an empty reply; send again." });
         }
         if (r.warning) thread.log.push({ who: "note", text: r.warning });
         return true;
     } catch (err) {
+        Object.assign(thread, saved);
+        if (abort.signal.aborted) return false; // Stop: no error, the caller puts the text back
         console.error("[ComfyState] NPC generator:", err);
-        thread.messages = before;
-        thread.draft = draft;
-        thread.log.length = logLength;
         thread.log.push({ who: "note", text: `Error: ${err.message}` });
         toastr.error(err.message, "ComfyState");
         return false;
     } finally {
         thread.busy = false;
+        thread.abort = null;
+        persist(thread);
         onUpdate();
     }
 }
@@ -125,6 +180,7 @@ export function rejectDraft(thread) {
     thread.draft = null;
     addUserText(thread, `(The author rejected the sheet for ${d.name}.)`);
     thread.log.push({ who: "note", text: `${d.name} rejected.` });
+    persist(thread);
 }
 
 /**
@@ -153,7 +209,10 @@ export async function commitDraft(thread) {
     if (c.chat.length) setUserOutfit(c.chat, d.key, d.looks.outfit);
     (getSettings().usage ??= {})[ledgerKey] = d.record;
     thread.draft = null;
+    // Going back to an earlier turn must not offer this sheet again: it is in the story already.
+    for (const e of thread.log) if (e.draft?.key === d.key) e.draft = null;
     thread.log.push({ who: "note", text: `${d.name} added to the story.` });
+    persist(thread);
     await c.saveChat();
     c.saveSettingsDebounced();
     return true;
