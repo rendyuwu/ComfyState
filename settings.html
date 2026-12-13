@@ -40,6 +40,25 @@
             <textarea id="comfystate_system_prompt" class="text_pole textarea_compact" rows="8"></textarea>
             <div id="comfystate_restore_prompt" class="menu_button">Restore default</div>
 
+            <h4>NPC generator</h4>
+            <small>Chats with you about a new NPC and adds the accepted sheet to the roleplay prompt. Uses the endpoint and key above with its own model. Open it from the wand menu: ComfyState New NPC.</small>
+            <label for="comfystate_gen_model">Model</label>
+            <select id="comfystate_gen_model" class="text_pole" title="Models from the endpoint's /v1/models; Check key reloads the list"></select>
+            <label for="comfystate_gen_thinking">Thinking</label>
+            <select id="comfystate_gen_thinking" class="text_pole">
+                <option value="disabled">Off: disabled (most models, e.g. Haiku 5.5)</option>
+                <option value="between_tools">Off: between_tools (Sonnet 5.5)</option>
+                <option value="adaptive">On: adaptive (models that always think, e.g. Opus 5.5; raise Max tokens)</option>
+                <option value="">Not sent (endpoints that reject the field)</option>
+            </select>
+            <div class="flex-container flexGap5">
+                <label>Max tokens <input id="comfystate_gen_max_tokens" class="text_pole" type="number" min="256" /></label>
+                <label>Timeout (ms) <input id="comfystate_gen_timeout_ms" class="text_pole" type="number" min="1000" /></label>
+            </div>
+            <small id="comfystate_usage_summary"></small>
+            <div id="comfystate_import_usage" class="menu_button">Import usage.json</div>
+            <input id="comfystate_import_usage_file" type="file" accept=".json,application/json" hidden />
+
             <h4>ComfyUI</h4>
             <label for="comfystate_comfy_host">Host</label>
             <div class="flex-container flexGap5">

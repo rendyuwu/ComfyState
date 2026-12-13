@@ -1,0 +1,156 @@
+# Kink vocabulary for the NPC generator: a sheet's `Kink:` line must name an entry
+# or alias from this list (whole phrase, case-insensitive, longest first).
+# A name or alias may appear only once in the whole file. All kinks assume adult characters.
+#
+#   ## category
+#   kink name | alias, alias
+
+## power
+femdom | female domination, dominant woman, mommy dom
+maledom | male domination, dominant man
+switch | switching
+submission | submissive
+dominance | dominant
+male submission | submissive man
+praise | praise kink
+orgasm control | edging, orgasm denial
+chastity | chastity cage
+bondage | restraints, shibari, rope play
+blindfold | blindfolded
+collar | collared, leash
+pet play | puppy play
+ownership | owned, claiming
+obedience | obey
+service | servitude
+worship | body worship, foot worship
+free use
+
+## humiliation
+degradation | degraded, slut shaming
+humiliation | humiliated
+verbal abuse | insults, name calling
+bratting | brat, brat taming
+teasing | tease
+spanking | spanked
+slapping | face slap
+choking | choked, throat grip
+hair pulling | hair grab
+rough sex | roughness, rough play
+begging | beg
+
+## exhibition
+exhibitionism | exhibitionist, flashing
+voyeurism | voyeur, peeping
+public sex | public play, outdoor sex
+camming | camgirl, livestream
+filming | recording, recorded, sex tape
+nude photos | nudes, lewd selfies
+dirty talk | talking dirty
+sexting | lewd texts
+
+## cheating
+cheating | affair, unfaithful, infidelity
+ntr | netorare
+netori | stealing from partner
+cuckold | cuck, cuckolding
+cuckquean | cuckquean kink
+hotwife | hot wife, hotwifing
+blackmail | blackmailed
+secret affair | hidden affair
+swinging | swingers, partner swap, wife swap
+
+## breeding
+breeding | breeding kink
+creampie | cum inside
+impregnation | impregnate, get pregnant
+pregnancy | pregnant, pregnancy kink
+risky sex | raw, bareback, no condom
+cum play | cum swallowing
+cum inflation | stuffed with cum
+facial | cum on face
+bukkake | covered in cum
+lactation | lactating, milking
+oviposition | egg laying
+
+## group
+group sex | orgy, gangbang, foursome
+threesome | three way
+mmf | mmf threesome
+ffm | ffm threesome
+double penetration | dp, double stuffed
+spitroast | spit roast
+harem | reverse harem
+
+## body
+big breasts | large breasts, huge tits
+paizuri | titfuck, tit fuck
+small breasts | flat chest
+huge ass | big ass, thick ass
+thick thighs | thick thigh
+muscle | muscular, abs
+height difference | tall and short
+size difference | big cock, huge cock, large dick
+hairy | pubic hair, bush
+armpit | armpits
+feet | footjob, foot fetish
+piercings | pierced, piercing
+tattoos | tattooed
+sweat | sweaty
+musk | scent
+tan lines | tanlines
+glasses fetish | glasses
+uniform fetish | school uniform, maid outfit
+stockings | thighhighs, pantyhose
+lingerie | lace
+cosplay | costume
+latex | leather, rubber
+
+## acts
+oral | blowjob, fellatio, bj
+deepthroat | deep throat, throat fuck, throatfuck
+cunnilingus | eating out, pussy licking
+rimming | ass licking, rimjob
+anal | ass fuck, anal sex, buttsex
+handjob | hand job
+fingering | fingered
+masturbation | self pleasure, solo play
+squirting | squirt
+overstimulation | overstim, multiple orgasms
+fisting | fist
+toys | vibrator, dildo, toy play
+pegging | strap on
+facesitting | face sitting
+quickie | quick sex
+afterglow | cuddling, pillow talk
+morning sex | wake up sex
+shower sex | bath sex
+car sex | in the car
+sleep sex | somnophilia
+mirror sex | in the mirror
+marathon | all night, stamina
+
+## dynamic
+age gap | older partner, younger partner
+workplace | office affair, boss and subordinate
+teacher student | tutor
+roommates | shared room
+friend's partner | best friend's boyfriend, best friend's girlfriend
+friends with benefits | fwb
+ex | old flame
+rivals | rivalry
+virgin | first time, inexperienced
+incest | blood relation, family sex
+tsundere | hates that she likes it
+yandere | obsession
+jealousy | jealous
+possessive | possessiveness
+stalker | stalking
+hypnosis | mind control, trance
+role reversal | gender swap
+roleplay | role play
+debt | owes money, paying off
+papakatsu | sugar daddy, sugar baby, compensated dating
+sex work | prostitution, escort
+gambling | loser pays
+dare | truth or dare
+drunk | drinking, alcohol

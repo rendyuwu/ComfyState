@@ -1,0 +1,70 @@
+# Personality vocabulary for the NPC generator: the first sentence of a sheet's
+# `Personality:` line must name an entry or alias from this list.
+# A name or alias may appear only once in the whole file.
+#
+#   ## category
+#   archetype name | alias, alias
+
+## dere
+tsundere | tsun
+kuudere | ice queen, cold beauty
+dandere | shy, timid
+deredere | lovey dovey, affectionate
+yandere | obsessive
+himedere | princess
+kamidere | god complex
+bakadere | airhead, ditz, clumsy
+undere | yes man, yes woman, agreeable
+dorodere | sweet but rotten, two faced
+
+## temperament
+genki | hyper, bubbly, energetic
+cheerful | sunny, upbeat
+lazy | slacker, sleepy
+deadpan | dry wit, monotone
+stoic | unflappable, impassive, calm
+hot headed | hothead, short fuse, fiery
+nervous | anxious, jittery
+melancholic | gloomy, mopey
+dreamy | spacey, head in the clouds
+paranoid | suspicious
+
+## social
+ojousama | ojou sama, rich girl, heiress
+gyaru | gal
+delinquent | yankee, sukeban, punk
+class rep | iincho, prefect, rule follower
+big sister | onee san, oneesan
+big brother | onii san, aniki
+little sister | imouto
+mother hen | motherly, caretaker
+yamato nadeshiko | demure, traditional
+tomboy | boyish
+attention seeker | drama queen, show off
+otaku | nerd, geek
+loner | lone wolf
+social butterfly | extrovert, party girl, party animal
+gossip | busybody
+gentleman | chivalrous, polite, well mannered
+flirt | flirty, playboy, playgirl
+
+## drive
+workaholic | overachiever
+perfectionist | meticulous
+schemer | manipulative, plotter
+rebel | contrarian
+devout | pious, true believer
+competitive | sore loser
+hedonist | pleasure seeker
+romantic | hopeless romantic
+cynic | jaded
+people pleaser | doormat, pushover
+protective | guardian
+mysterious | enigmatic, secretive
+sadist | cruel
+brat | bratty
+honest | blunt, straightforward
+liar | compulsive liar
+coward | cowardly
+gentle | soft spoken, kind hearted, kind
+proud | prideful, haughty, arrogant

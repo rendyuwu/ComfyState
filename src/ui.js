@@ -3,6 +3,8 @@ import { defaults, getSettings, systemPrompt, DEFAULT_SYSTEM_PROMPT } from "./se
 import { callTools, listModels } from "./llm.js";
 import { systemStats, listCheckpoints } from "./comfy.js";
 import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage, setUserOutfit, sync } from "./tracker.js";
+import { getCast, getThread, clearThread, sendMessage, commitDraft, rejectDraft, removeCast, existsInChat } from "./generator.js";
+import { importLedger, ledgerSummary } from "./cast.js";
 
 const ctx = () => SillyTavern.getContext();
 
@@ -40,7 +42,29 @@ function fillModels(selector, key, models, source, button) {
     ).val(saved);
 }
 
-const fillLlmModels = (models) => fillModels("#comfystate_llm_model", "llm_model", models, "the endpoint", "Check key");
+function fillLlmModels(models) {
+    fillModels("#comfystate_llm_model", "llm_model", models, "the endpoint", "Check key");
+    fillModels("#comfystate_gen_model", "gen_model", models, "the endpoint", "Check key");
+}
+
+function renderUsageSummary() {
+    const { total, cards, npcs } = ledgerSummary(getSettings().usage ?? {});
+    $("#comfystate_usage_summary").text(`Usage stats: ${total} characters (${cards} imported cards, ${npcs} generated NPCs).`);
+}
+
+async function importUsage() {
+    const file = this.files?.[0];
+    this.value = ""; // the same file can be picked again
+    if (!file) return;
+    try {
+        const r = importLedger((getSettings().usage ??= {}), JSON.parse(await file.text()));
+        ctx().saveSettingsDebounced();
+        renderUsageSummary();
+        toastr.success(`Imported ${r.cards} cards (${r.characters} characters) from usage.json.`, "ComfyState");
+    } catch (err) {
+        toastr.error(`usage.json: ${err.message}`, "ComfyState");
+    }
+}
 
 async function checkKey() {
     try {
@@ -151,6 +175,7 @@ export async function renderEditor() {
         return;
     }
     const npcs = getNpcs();
+    const cast = getCast();
     const outfits = outfitsAt(c.chat, c.chat.length - 1);
     const known = await knownTags();
     const open = new Set($root.children("[open]").map((_, el) => el.dataset.key).get());
@@ -184,10 +209,21 @@ export async function renderEditor() {
             tagHints(known, badOutfit, "outfit"),
             $("<small>").text("LoRA (needs a LoraTagLoader node)"),
             $("<input class='text_pole' data-field='lora'>").val(npc.lora),
+            ...(cast[key] ? sheetView(c.chat, cast[key]) : []),
             $("<div class='menu_button menu_button_icon comfystate-delete' title='Delete'>")
                 .append("<i class='fa-solid fa-trash'></i>", $("<span>").text("Delete")),
         ));
     }
+}
+
+function sheetView(chat, entry) {
+    const idx = entry.anchor?.index;
+    const t = chat[idx];
+    return [
+        $("<small>").text(`Sheet, sent to the roleplay ${t && !t.is_system ? `after message #${idx}` : "in the system prompt"}, never changes`
+            + (entry.earlier?.length ? `; updates ${entry.earlier.length} earlier sheet(s) that stay in the prompt` : "")),
+        $("<textarea class='text_pole textarea_compact' rows='8' readonly>").val(entry.sheet),
+    ];
 }
 
 /** Saves one editor field. Outfit edits go into user[] of the last message's patch. */
@@ -226,8 +262,10 @@ async function deleteNpcs(keys, question) {
     if (!keys.length || await callGenericPopup($("<p>").text(question), POPUP_TYPE.CONFIRM) !== POPUP_RESULT.AFFIRMATIVE) return;
     const npcs = getNpcs();
     for (const key of keys) delete npcs[key];
+    removeCast(keys);
     await ctx().saveChat();
     renderEditor();
+    renderUsageSummary();
 }
 
 function openNpcEditor() {
@@ -246,7 +284,9 @@ function openNpcEditor() {
         .on("click", ".comfystate-delete", function () {
             const key = $(this).closest(".comfystate-npc").data("key");
             const npc = getNpcs()[key];
-            if (npc) deleteNpcs([key], `Delete ${npc.name}? Sync or a later message that names them adds them again.`);
+            if (npc) deleteNpcs([key], getCast()[key]
+                ? `Delete ${npc.name}? Their sheet leaves the roleplay prompt and their usage stats are removed.`
+                : `Delete ${npc.name}? Sync or a later message that names them adds them again.`);
         });
     const $sync = $("<div class='menu_button menu_button_icon' title='Add every character from the card and the last messages; fix outfits those messages contradict'>")
         .append("<i class='fa-solid fa-rotate'></i>", $("<span>").text("Sync"))
@@ -255,7 +295,8 @@ function openNpcEditor() {
         .append("<i class='fa-solid fa-trash'></i>", $("<span>").text("Delete all"))
         .on("click", () => {
             const keys = Object.keys(getNpcs());
-            deleteNpcs(keys, `Delete all ${keys.length} NPCs in this chat?`);
+            const n = keys.filter((key) => getCast()[key]).length;
+            deleteNpcs(keys, `Delete all ${keys.length} NPCs in this chat?${n ? ` ${n} generated sheets leave the roleplay prompt.` : ""}`);
         });
     // Not awaited: show() puts the popup into the DOM synchronously, and renderEditor looks the root up there.
     callGenericPopup($("<div>").append(
@@ -263,6 +304,104 @@ function openNpcEditor() {
         $root,
     ), POPUP_TYPE.TEXT, "", { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
     renderEditor();
+}
+
+// ---- NPC generator (popup from the wand menu) ----
+
+let genThread = null;
+let genChatId = null;
+
+function openGenerator() {
+    const { callGenericPopup, POPUP_TYPE, chatId } = ctx();
+    const s = getSettings();
+    if (!s.llm_url || !s.gen_model) {
+        toastr.warning("Set the endpoint and the NPC generator model in the ComfyState settings first.", "ComfyState");
+        return;
+    }
+    if (!chatId) {
+        toastr.info("Open a chat first.", "ComfyState");
+        return;
+    }
+    genChatId = chatId;
+    genThread = getThread(chatId);
+    const $clear = $("<div class='menu_button menu_button_icon' title='Clear this discussion'>")
+        .append("<i class='fa-solid fa-trash'></i>")
+        .on("click", () => {
+            if (genThread.busy) return;
+            clearThread(genChatId);
+            genThread = getThread(genChatId);
+            renderGenerator();
+        });
+    const $input = $("<textarea id='comfystate_gen_input' class='text_pole textarea_compact' rows='3'>")
+        .attr("placeholder", "Describe the NPC you need, or answer the pitch. Ctrl+Enter sends.")
+        .on("keydown", (e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                sendGenerator();
+            }
+        });
+    const $root = $("<div id='comfystate_gen'>").append(
+        $("<div class='flex-container alignItemsCenter'>").append($("<h3 class='flex1'>").text("New NPC"), $clear),
+        $("<div class='comfystate-gen-log'>"),
+        $("<div class='comfystate-gen-draft'>")
+            .on("click", ".comfystate-gen-accept", acceptDraft)
+            .on("click", ".comfystate-gen-reject", () => {
+                rejectDraft(genThread);
+                renderGenerator();
+            }),
+        $input,
+        $("<div id='comfystate_gen_send' class='menu_button'>").text("Send").on("click", sendGenerator),
+    );
+    // Not awaited: show() puts the popup into the DOM synchronously, and renderGenerator looks the root up there.
+    callGenericPopup($root, POPUP_TYPE.TEXT, "", { wider: true, allowVerticalScrolling: true, leftAlign: true, okButton: "Close" });
+    renderGenerator();
+}
+
+function renderGenerator() {
+    const $root = $("#comfystate_gen");
+    if (!$root.length) return;
+    const prefix = { you: "You: ", ai: "AI: " };
+    const $log = $root.find(".comfystate-gen-log").empty().append(
+        genThread.log.map((e) => $(`<div class='comfystate-gen-msg comfystate-gen-${e.who}'>`).append(
+            prefix[e.who] ? $("<b>").text(prefix[e.who]) : null,
+            $("<span>").text(e.text),
+        )),
+        genThread.busy ? $("<small class='comfystate-gen-note'>").text("Thinking…") : null,
+    );
+    $log.scrollTop($log[0].scrollHeight);
+    const d = genThread.draft;
+    const replaces = d && existsInChat(d.key);
+    $root.find(".comfystate-gen-draft").empty().append(d ? [
+        $("<pre>").text(d.sheet),
+        ...d.hot.map((h) => $("<small class='comfystate-unknown'>")
+            .text(`⚠ HOT: ${h.item}, ${h.uses} of ${h.total} characters${h.reason ? ` — kept: ${h.reason}` : ", no reason given"}`)),
+        replaces ? $("<small class='comfystate-unknown'>").text(`⚠ ${d.name} already exists in this chat. Accept makes this their updated sheet and replaces their appearance and outfit.`) : null,
+        $("<div class='flex-container flexGap5'>").append(
+            $("<div class='menu_button comfystate-gen-accept'>").text(replaces ? "Accept as update" : "Accept"),
+            $("<div class='menu_button comfystate-gen-reject'>").text("Reject"),
+        ).children().toggleClass("disabled", genThread.busy).end(),
+    ] : []);
+    $("#comfystate_gen_send").toggleClass("disabled", genThread.busy);
+}
+
+async function sendGenerator() {
+    const $input = $("#comfystate_gen_input");
+    const text = String($input.val()).trim();
+    if (!text || genThread.busy) return;
+    $input.val("");
+    const ok = await sendMessage(genThread, text, renderGenerator);
+    if (!ok && !$input.val()) $input.val(text);
+}
+
+async function acceptDraft() {
+    if (genThread.busy) return;
+    const name = genThread.draft?.name;
+    if (await commitDraft(genThread)) {
+        toastr.success(`${name} added. The roleplay sees them from the next reply.`, "ComfyState");
+        renderEditor();
+        renderUsageSummary();
+    }
+    renderGenerator();
 }
 
 // ---- Buttons on bot messages (DOM only, re-added after re-renders) ----
@@ -317,6 +456,12 @@ export async function initUI() {
     $("#extensionsMenu").append("<div id='comfystate_npcs_button' class='list-group-item flex-container flexGap5'>"
         + "<div class='fa-solid fa-users extensionsMenuExtensionButton'></div>ComfyState NPCs</div>");
     $("#comfystate_npcs_button").on("click", openNpcEditor);
+    $("#extensionsMenu").append("<div id='comfystate_gen_button' class='list-group-item flex-container flexGap5'>"
+        + "<div class='fa-solid fa-user-plus extensionsMenuExtensionButton'></div>ComfyState New NPC</div>");
+    $("#comfystate_gen_button").on("click", openGenerator);
+    $("#comfystate_import_usage").on("click", () => $("#comfystate_import_usage_file").trigger("click"));
+    $("#comfystate_import_usage_file").on("change", importUsage);
+    renderUsageSummary();
     document.addEventListener("click", onMessageButton, true);
 
     const { eventSource, event_types } = ctx();

@@ -79,7 +79,7 @@ function locate(msg, sendDate) {
 }
 
 /** Card(s) and persona for the seeding pass, when no NPC is registered yet. */
-async function seedSources() {
+export async function seedSources() {
     const c = ctx();
     if (c.groupId) await c.unshallowGroupMembers(c.groupId);
     else await c.unshallowCharacter(c.characterId);
@@ -137,7 +137,7 @@ async function worldInfo(index) {
 }
 
 /** Every enabled entry in the lorebooks ST scans for this chat (global, character, chat, persona), activated or not. */
-async function allWorldInfo() {
+export async function allWorldInfo() {
     // ponytail: whole lorebooks, no token budget; cap it if a huge lorebook overflows the tracker's context
     const { getSortedEntries, world_info } = await import("../../../../world-info.js");
     const c = ctx();

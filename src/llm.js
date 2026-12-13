@@ -50,7 +50,7 @@ async function exchange(s, endpoint, init, signal) {
     } catch (err) {
         if (signal?.aborted) throw err;
         if (err?.name === "TimeoutError") {
-            throw Object.assign(new Error(`The LLM did not answer within ${timeoutMs} ms. Raise llm_timeout_ms.`), { retryable: true });
+            throw Object.assign(new Error(`The LLM did not answer within ${timeoutMs} ms. Raise Timeout (ms) under ${s.timeout_section ?? "Tracker LLM"}.`), { retryable: true });
         }
         const hint = proxy ? "" : " If the endpoint blocks browser CORS, enable the CORS proxy option.";
         throw Object.assign(new Error(`Could not reach ${endpoint}: ${err?.message || err}.${hint}`), { retryable: true });
@@ -124,8 +124,7 @@ export async function callTools(s, { system, user, tools, signal }) {
         }
         const content = Array.isArray(data.content) ? data.content : [];
         const uses = content.filter(b => b?.type === "tool_use");
-        const u = data.usage ?? {};
-        console.info("[ComfyState]", `LLM round ${round}: stop_reason ${data.stop_reason}, ${uses.length} tool calls, tokens: in ${u.input_tokens ?? "?"}, cache read ${u.cache_read_input_tokens ?? 0}, cache write ${u.cache_creation_input_tokens ?? 0}, out ${u.output_tokens ?? "?"}`);
+        logRound("LLM", round, data, uses);
         calls.push(...uses.map(({ name, input }) => ({ name, input })));
         if (data.stop_reason === "max_tokens") {
             return { calls, warning: "The LLM reply was cut off by the token limit; raise llm_max_tokens." };
@@ -141,6 +140,72 @@ export async function callTools(s, { system, user, tools, signal }) {
             { role: "assistant", content },
             { role: "user", content: uses.map(u => ({ type: "tool_result", tool_use_id: u.id, content: "ok" })) },
         );
+    }
+}
+
+function logRound(label, round, data, uses) {
+    const u = data.usage ?? {};
+    console.info("[ComfyState]", `${label} round ${round}: stop_reason ${data.stop_reason}, ${uses.length} tool calls, tokens: in ${u.input_tokens ?? "?"}, cache read ${u.cache_read_input_tokens ?? 0}, cache write ${u.cache_creation_input_tokens ?? 0}, out ${u.output_tokens ?? "?"}`);
+}
+
+/**
+ * One user turn of the NPC generator: runs rounds until the model stops, answering tool calls through `onTool`.
+ * `messages` (Anthropic format) is extended in place with every assistant and tool_result message; `context` is sent
+ * as a cached first block of the first message but never stored in `messages`.
+ * @returns {Promise<{ text: string, warning: string | null }>} text: the reply's text blocks of the last round.
+ */
+export async function chatTurn(s, { system, context, messages, tools, onTool }) {
+    const model = String(s.gen_model || "").trim();
+    if (!model) throw new Error("NPC generator model is not set.");
+    const g = { ...s, llm_timeout_ms: s.gen_timeout_ms, llm_thinking: s.gen_thinking, timeout_section: "NPC generator" };
+    const endpoint = endpointUrl(s.llm_url, "messages");
+    for (let round = 1; ; round++) {
+        // Breakpoints: system 1h, context 1h, then the newest block 5m; the longer TTLs must come first.
+        const sent = messages.map(m => ({ role: m.role, content: [...m.content] }));
+        sent[0].content.unshift(cached(context));
+        const last = sent.at(-1).content;
+        last[last.length - 1] = { ...last.at(-1), cache_control: { type: "ephemeral" } };
+        const body = {
+            model,
+            max_tokens: s.gen_max_tokens,
+            stream: false,
+            system: [cached(system)],
+            messages: sent,
+            tools,
+            ...(s.gen_thinking ? { thinking: { type: s.gen_thinking } } : {}),
+        };
+        const data = await exchange(g, endpoint, {
+            method: "POST",
+            body: JSON.stringify(body),
+            headers: { "content-type": "application/json" },
+        });
+        const content = Array.isArray(data.content) ? data.content : [];
+        const uses = content.filter(b => b?.type === "tool_use");
+        logRound("NPC generator", round, data, uses);
+        // An empty assistant message would make every later request fail; the next user text merges into the last user message.
+        if (content.length) messages.push({ role: "assistant", content });
+        const text = content.filter(b => b?.type === "text").map(b => b.text).join("\n\n");
+
+        const stop = data.stop_reason === "max_tokens"
+            ? "The reply was cut off by the token limit; raise Max tokens of the NPC generator."
+            : data.stop_reason === "tool_use" && uses.length && round === MAX_ROUNDS
+                ? `The generator was still calling tools after ${MAX_ROUNDS} rounds.`
+                : null;
+        if (stop) {
+            // Every tool_use needs a result, or the transcript is invalid for the next turn.
+            if (uses.length) {
+                messages.push({ role: "user", content: uses.map(u => ({ type: "tool_result", tool_use_id: u.id, content: stop, is_error: true })) });
+            }
+            return { text, warning: stop };
+        }
+        if (data.stop_reason !== "tool_use" || !uses.length) return { text, warning: null };
+
+        const results = [];
+        for (const u of uses) {
+            const r = await onTool(u.name, u.input ?? {});
+            results.push({ type: "tool_result", tool_use_id: u.id, content: r.content, ...(r.is_error ? { is_error: true } : {}) });
+        }
+        messages.push({ role: "user", content: results });
     }
 }
 
