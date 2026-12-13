@@ -1,5 +1,5 @@
 import { MODULE, TOOLS, GENDERS, outfitsAt, applyToolCalls, normalizeTags, suggestTags } from "./state.js";
-import { defaults, getSettings, DEFAULT_SYSTEM_PROMPT } from "./settings.js";
+import { defaults, getSettings, systemPrompt, DEFAULT_SYSTEM_PROMPT } from "./settings.js";
 import { callTools, listModels } from "./llm.js";
 import { systemStats, listCheckpoints } from "./comfy.js";
 import { getNpcs, knownTags, loadDefaultWorkflowText, rerun, newImage, setUserOutfit, sync } from "./tracker.js";
@@ -68,8 +68,8 @@ async function testTools() {
         `## NEW MESSAGE (Elena)\n${FIXTURE_NEW}`,
     ].join("\n\n");
     try {
-        const system = ctx().substituteParams(s.system_prompt, { name1Override: "Rian", name2Override: "Elena" });
-        const { calls, warning } = await callTools(s, { system, user, tools: TOOLS });
+        const system = ctx().substituteParams(systemPrompt(s), { name1Override: "Rian", name2Override: "Elena" });
+        const { calls, warning } = await callTools(s, { system, user: [user], tools: TOOLS });
         const result = applyToolCalls(calls, {
             npcs: {}, outfits: {}, messageText: `${FIXTURE_PREV}\n${FIXTURE_NEW}`,
             seedText: `${FIXTURE_CARD}\n${FIXTURE_PERSONA}`, known: await knownTags(),
@@ -123,6 +123,9 @@ function unknownTags(known, text) {
     return known ? splitTags(text).filter((tag) => !known.has(normalizeTags(tag, null))) : [];
 }
 
+// One scan of the tag list per unknown tag, not per editor redraw; `known` is the same Set all session.
+const suggestions = new Map();
+
 /** One small native picker per unknown tag, wrapping on one line: "⚠ tag", then its suggestions. */
 function tagHints(known, tags, field) {
     if (!tags.length) return null;
@@ -130,7 +133,9 @@ function tagHints(known, tags, field) {
     for (const tag of tags) {
         const $pick = $("<select class='text_pole comfystate-suggest'>").data({ field, tag })
             .append($("<option value=''>").text(`⚠ ${tag}`));
-        for (const s of suggestTags(normalizeTags(tag, null), known)) $pick.append($("<option>").val(s).text(s));
+        const n = normalizeTags(tag, null);
+        if (!suggestions.has(n)) suggestions.set(n, suggestTags(n, known));
+        for (const s of suggestions.get(n)) $pick.append($("<option>").val(s).text(s));
         $hints.append($pick.prop("disabled", $pick.children().length === 1));
     }
     return $hints;
@@ -287,14 +292,20 @@ export async function initUI() {
     const res = await fetch(new URL("../settings.html", import.meta.url));
     $("#extensions_settings").append(await res.text());
     bindFields();
+    // An empty setting follows the bundled prompt: show it, and store "" again while it is unchanged.
+    $("#comfystate_system_prompt").val(systemPrompt(getSettings())).on("input", function () {
+        if (this.value === DEFAULT_SYSTEM_PROMPT) getSettings().system_prompt = "";
+    });
     $("#comfystate_check_key").on("click", checkKey);
     $("#comfystate_test_tools").on("click", testTools);
     $("#comfystate_test_comfy").on("click", testComfy);
-    // Saved values show at once; the lists load in the background and never hold up the panel. Check key and Test report errors.
+    // Saved values show at once; the lists load when the panel first opens, so a page load calls neither server. Check key and Test report errors.
     fillLlmModels([]);
     fillModels("#comfystate_checkpoint", "checkpoint", [], "ComfyUI", "Test");
-    if (getSettings().llm_url) listModels(getSettings()).then(fillLlmModels, () => {});
-    refreshCheckpoints();
+    $("#comfystate_settings .inline-drawer-toggle").one("click", () => {
+        if (getSettings().llm_url) listModels(getSettings()).then(fillLlmModels, () => {});
+        refreshCheckpoints();
+    });
     $("#comfystate_restore_prompt").on("click", () => setField("#comfystate_system_prompt", DEFAULT_SYSTEM_PROMPT));
     $("#comfystate_load_workflow").on("click", async () => {
         try {

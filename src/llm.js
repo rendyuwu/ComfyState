@@ -86,6 +86,13 @@ async function exchange(s, endpoint, init, signal) {
 // Some models (Haiku) make one tool call per response and wait for its result.
 const MAX_ROUNDS = 6;
 
+// 1-hour breakpoints: replies are often more than 5 minutes apart, and a 5-minute entry would expire unread.
+// The system prompt (with the tools before it) is the same for every message of a chat; WORLD INFO often repeats.
+// The last user block (NPC STATE and the messages) changes every message and gets no breakpoint: a run usually
+// ends in round 1, so its write would go unread. The API allows 4 breakpoints: the system prompt plus at most 3.
+const cached = (text) => ({ type: "text", text, cache_control: { type: "ephemeral", ttl: "1h" } });
+
+/** @param {{ system: string, user: string[], tools: object[], signal?: AbortSignal }} args  user: the first message's non-empty text blocks in order; every block but the last is cached, at most 4. */
 export async function callTools(s, { system, user, tools, signal }) {
     const endpoint = endpointUrl(s.llm_url, "messages");
     const model = String(s.llm_model || "").trim();
@@ -96,8 +103,8 @@ export async function callTools(s, { system, user, tools, signal }) {
         model,
         max_tokens: s.llm_max_tokens,
         stream: false,
-        system,
-        messages: [{ role: "user", content: user }],
+        system: [cached(system)],
+        messages: [{ role: "user", content: user.map((text, i) => (i < user.length - 1 ? cached(text) : { type: "text", text })) }],
         tools,
         ...(s.llm_thinking ? { thinking: { type: s.llm_thinking } } : {}),
     };
@@ -117,7 +124,8 @@ export async function callTools(s, { system, user, tools, signal }) {
         }
         const content = Array.isArray(data.content) ? data.content : [];
         const uses = content.filter(b => b?.type === "tool_use");
-        console.info("[ComfyState]", `LLM round ${round}: stop_reason ${data.stop_reason}, ${uses.length} tool calls`);
+        const u = data.usage ?? {};
+        console.info("[ComfyState]", `LLM round ${round}: stop_reason ${data.stop_reason}, ${uses.length} tool calls, tokens: in ${u.input_tokens ?? "?"}, cache read ${u.cache_read_input_tokens ?? 0}, cache write ${u.cache_creation_input_tokens ?? 0}, out ${u.output_tokens ?? "?"}`);
         calls.push(...uses.map(({ name, input }) => ({ name, input })));
         if (data.stop_reason === "max_tokens") {
             return { calls, warning: "The LLM reply was cut off by the token limit; raise llm_max_tokens." };

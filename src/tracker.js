@@ -1,9 +1,11 @@
 import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, workflowValues } from "./state.js";
-import { getSettings } from "./settings.js";
+import { getSettings, systemPrompt } from "./settings.js";
 import { callTools } from "./llm.js";
 import { makeQueue, render, sleep, SIZES } from "./comfy.js";
 
 const ctx = () => SillyTavern.getContext();
+const NO_IMAGE_TOOLS = TOOLS.filter((t) => t.name !== "generate_image");
+const NO_IMAGE_NOTE = "## NOTE\nThe NEW MESSAGE already has an image: do not call generate_image.";
 
 // Tracker runs serially so message N+1 sees N's patch; renders get their own
 // chain so the LLM never waits on the GPU.
@@ -115,13 +117,13 @@ export function previousMessages(chat, index) {
     return [...greetings, prev];
 }
 
-function buildUserBlock({ npcs, outfits, seed, lore, prev, msg }) {
+// WORLD INFO first and alone: activated lore often repeats between messages, so its cache entry is reused.
+function buildUserBlocks({ npcs, outfits, seed, lore, prev, msg }) {
     const parts = [npcState(npcs, outfits)];
     if (seed) parts.push(`## CHARACTER CARD\n${seed.card}`, `## PERSONA\n${seed.persona}`);
-    if (lore) parts.push(`## WORLD INFO\n${lore}`);
     for (const p of prev) parts.push(`## PREVIOUS MESSAGE (${p.name})\n${p.mes}`);
     parts.push(`## NEW MESSAGE (${msg.name})\n${msg.mes}`);
-    return parts.join("\n\n");
+    return [lore && `## WORLD INFO\n${lore}`, parts.join("\n\n")].filter(Boolean);
 }
 
 /** Lorebook text ST would activate at `index`. Dry run: no events, sticky/cooldown state untouched. */
@@ -190,18 +192,19 @@ export function sync() {
         const npcs = getNpcs();
         const outfits = outfitsAt(c.chat, c.chat.length - 1);
         const recent = c.chat.filter((m) => !m.is_system && m.mes).slice(-SYNC_MESSAGES);
-        const user = [
+        // One uncached block: the whole lorebooks are not what tracking activates, and Sync rarely runs twice within
+        // the hour, so a 1-hour write (2x input) of them would go unread.
+        const user = [[
             npcState(npcs, outfits),
             `## CHARACTER CARD\n${seed.card}`,
             `## PERSONA\n${seed.persona}`,
             lore && `## WORLD INFO\n${lore}`,
             `## RECENT MESSAGES\n${recent.map((m) => `### ${m.name}\n${m.mes}`).join("\n\n")}`,
             SYNC_TASK,
-        ].filter(Boolean).join("\n\n");
-        const tools = TOOLS.filter((t) => t.name !== "generate_image");
+        ].filter(Boolean).join("\n\n")];
         const [known, { calls, warning }] = await Promise.all([
             knownTags(),
-            retry(() => callTools(s, { system: c.substituteParams(s.system_prompt), user, tools, signal }), signal, say),
+            retry(() => callTools(s, { system: c.substituteParams(systemPrompt(s)), user, tools: NO_IMAGE_TOOLS, signal }), signal, say),
         ]);
         if (runEpoch !== epoch) return null;
         c = ctx();
@@ -242,10 +245,13 @@ async function track(msg, sendDate, runEpoch, { image }, say) {
     for (const op of keptUser(msg, image)) outfits[op.name] = op.outfit;
     const prev = previousMessages(c.chat, index);
 
-    const user = buildUserBlock({ npcs, outfits, seed, lore, prev, msg });
+    const user = buildUserBlocks({ npcs, outfits, seed, lore, prev, msg });
+    // Continue of an illustrated message: no second image. Every tool stays, so the cached tools and system prompt
+    // still match; the note goes in the last block, which is not cached, and keeps the model from planning one.
+    if (image === "if-none" && msg.extra?.media?.length) user[user.length - 1] += `\n\n${NO_IMAGE_NOTE}`;
     const [known, { calls, warning }] = await Promise.all([
         knownTags(),
-        retry(() => callTools(s, { system: ctx().substituteParams(s.system_prompt), user, tools: TOOLS, signal }), signal, say),
+        retry(() => callTools(s, { system: ctx().substituteParams(systemPrompt(s)), user, tools: TOOLS, signal }), signal, say),
     ]);
 
     // The chat, the message or its text may have changed while the LLM ran.

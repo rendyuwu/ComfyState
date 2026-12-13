@@ -67,7 +67,7 @@ test("Re-run shows the LLM the outfit edited on that message; NPC STATE gives ge
     } } },
     extensionSettings: { comfystate: { llm_url: "http://llm", llm_model: "m", system_prompt: "" } },
     substituteParams: (x) => x,
-    getWorldInfoPrompt: async () => ({ worldInfoBefore: "", worldInfoAfter: "", anBefore: [], anAfter: [], worldInfoDepth: [] }),
+    getWorldInfoPrompt: async () => ({ worldInfoBefore: "The inn has a fireplace.", worldInfoAfter: "", anBefore: [], anAfter: [], worldInfoDepth: [] }),
     saveChat: async () => {},
   }) };
   const $toast = { find: () => ({ text: () => {} }) };
@@ -76,10 +76,11 @@ test("Re-run shows the LLM the outfit edited on that message; NPC STATE gives ge
   const done = new Promise((resolve) => { ended = resolve; });
   globalThis.toastr = { info: (text) => (/did not ask/.test(text) ? ended() : $toast), clear: () => {}, error: () => {}, warning: () => {} };
   t.mock.method(console, "info", () => {});
-  let sent;
+  let sent, blocks;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     if (!init?.body) return new Response("", { status: 404 }); // tag list
-    sent = JSON.parse(init.body).messages[0].content;
+    blocks = JSON.parse(init.body).messages[0].content;
+    sent = blocks.map((b) => b.text).join("\n\n");
     return new Response(JSON.stringify({ stop_reason: "end_turn", content: [] }));
   });
   rerun(0);
@@ -88,5 +89,38 @@ test("Re-run shows the LLM the outfit edited on that message; NPC STATE gives ge
   // The name stays bare: "Mira (girl)" would read as a name and break the LLM's name matching.
   assert.match(sent, /^- Mira \| gender: girl \| appearance: long hair \| outfit: \(unknown\)$/m);
   assert.match(sent, /^- Shibata Hazuki \| appearance:/m);
+  assert.deepEqual(blocks.map((b) => b.text.split("\n")[0]), ["## WORLD INFO", "## NPC STATE"]);
+  assert.equal(blocks[0].text, "## WORLD INFO\nThe inn has a fireplace.");
   assert.deepEqual(msg.extra.comfystate.user, [{ name: "hazuki", outfit: "blue sailor dress" }]);
+});
+
+test("Continue on a message that already has an image keeps every tool and tells the model not to call generate_image", async (t) => {
+  const handlers = {};
+  const msg = { name: "Ena", mes: "Ena smiles wider.", send_date: 7, extra: { media: [{ url: "a.webp" }] } };
+  let ended;
+  const done = new Promise((resolve) => { ended = resolve; });
+  globalThis.SillyTavern = { getContext: () => ({
+    chat: [msg],
+    chatMetadata: { comfystate: { npcs: { ena: { name: "Ena", appearance: "long hair", lora: "" } } } },
+    extensionSettings: { comfystate: { enabled: true, llm_url: "http://llm", llm_model: "m", system_prompt: "" } },
+    eventSource: { on: (ev, fn) => { handlers[ev] = fn; } },
+    event_types: { CHARACTER_MESSAGE_RENDERED: "rendered", CHAT_CHANGED: "changed" },
+    substituteParams: (x) => x,
+    getWorldInfoPrompt: async () => ({ worldInfoBefore: "", worldInfoAfter: "", anBefore: [], anAfter: [], worldInfoDepth: [] }),
+    saveChat: async () => {},
+  }) };
+  globalThis.toastr = { info: () => ({ find: () => ({ text: () => {} }) }), clear: () => ended(), error: () => {}, warning: () => {} };
+  t.mock.method(console, "info", () => {});
+  let tools, blocks;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (!init?.body) return new Response("", { status: 404 }); // tag list
+    ({ tools, messages: [{ content: blocks }] } = JSON.parse(init.body));
+    return new Response(JSON.stringify({ stop_reason: "end_turn", content: [] }));
+  });
+  initTracker({ onChange: () => {} });
+  handlers.rendered(0, "continue");
+  await done;
+  // Same tools as the message's first run, so the cached prefix (tools, then system prompt) still matches.
+  assert.deepEqual(tools.map((x) => x.name), ["add_npc", "set_outfit", "generate_image"]);
+  assert.match(blocks.at(-1).text, /already has an image: do not call generate_image\.$/);
 });
