@@ -68,7 +68,8 @@ async function testTools() {
         `## NEW MESSAGE (Elena)\n${FIXTURE_NEW}`,
     ].join("\n\n");
     try {
-        const { calls, warning } = await callTools(s, { system: s.system_prompt, user, tools: TOOLS });
+        const system = ctx().substituteParams(s.system_prompt, { name1Override: "Rian", name2Override: "Elena" });
+        const { calls, warning } = await callTools(s, { system, user, tools: TOOLS });
         const result = applyToolCalls(calls, {
             npcs: {}, outfits: {}, messageText: `${FIXTURE_PREV}\n${FIXTURE_NEW}`,
             seedText: `${FIXTURE_CARD}\n${FIXTURE_PERSONA}`, known: await knownTags(),
