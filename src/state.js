@@ -53,12 +53,11 @@ export const parseTags = (text) => new Map(text.split("\n").filter(Boolean).map(
   return [name, tag];
 }));
 
-// The tag, then singular candidates in order; the first one `known` has wins, as the tag it names (an alias gives its tag). No match stays as is.
-const canonical = (t, known) => {
-  if (!known) return t;
-  const c = [t, t.endsWith("ies") && t.slice(0, -3) + "y", t.endsWith("es") && t.slice(0, -2), t.endsWith("s") && t.slice(0, -1)];
-  return known.get(c.find((x) => x && known.has(x))) ?? t;
-};
+/** The word or tag, then its singular candidates in order ("ponies" -> ponies, pony, poni, ponie). */
+export const forms = (t) => [t, t.endsWith("ies") && t.slice(0, -3) + "y", t.endsWith("es") && t.slice(0, -2), t.endsWith("s") && t.slice(0, -1)].filter(Boolean);
+
+// The first of forms(t) that `known` has wins, as the tag it names (an alias gives its tag). No match stays as is.
+const canonical = (t, known) => (known && known.get(forms(t).find((x) => known.has(x)))) || t;
 
 export function normalizeTags(text, known) {
   const tags = String(text ?? "").split(",")

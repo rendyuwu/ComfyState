@@ -85,6 +85,10 @@ test("an alias in tags passes and reaches the looks and the record as its tag", 
   assert.equal(draft.record.tags.blonde_hair, 1);
 });
 
+test("a plural in the sheet writes its singular tag", () => {
+  assert.deepEqual(check({ sheet: swap("red hair ribbon", "red hair ribbons") }).problems, []);
+});
+
 test("underscore tags in a sheet become spaced; emoticons stay", () => {
   const sheet = swap("Brown hair, loose side braid", "Brown_hair, loose side_braid")
     .replace('"Ah... if you want to', '"Ah ^_^ if you want to');
@@ -119,8 +123,8 @@ test("each rule reports its exact problem", () => {
     [{ sheet: swap("Kink: Free use. Taken anytime, mid-task, no warning. Can't say no; hates that.", "Kink: Zorblax.") },
       'Kink: lead with a name from KINKS; "Zorblax." names none.'],
     [{ tags: [...TAGS, "black pleated skirt"] },
-      '"black pleated skirt" is not a Danbooru general tag; closest: pleated skirt, black skirt, skirt, blue skirt, red skirt.'],
-    [{ tags: [...TAGS, "pink hair"] }, '"pink hair" is in tags but not written in Appearance, Outfit or Pussy.'],
+      '"black pleated skirt" is not a Danbooru general tag; closest: pleated skirt, black skirt, skirt, blue skirt, red skirt. Write a real tag in the sheet instead, or drop it from tags; its words can stay as prose.'],
+    [{ tags: [...TAGS, "pink hair"] }, '"pink hair" is in tags but not written word for word in one item of Appearance, Outfit or Pussy; write it there or drop it from tags.'],
     [{ tags: TAGS.filter((t) => t !== "brown eyes") }, "tags must include the hair colour and the eye colour."],
     [{ tags: [] }, "tags is empty: list every Danbooru tag the Appearance, Outfit and Pussy lines use."],
     [{ sheet: EXTRA },

@@ -1,5 +1,5 @@
 // Pure logic for the NPC generator: no SillyTavern, DOM or fetch, so it runs under `node --test`.
-import { npcKey, GENDERS, normalizeTags, suggestTags } from "./state.js";
+import { npcKey, GENDERS, normalizeTags, suggestTags, forms } from "./state.js";
 
 // ---------- vocabularies ----------
 
@@ -251,13 +251,14 @@ export function checkProposal(input, { known, kinks, personalities, ledger, cast
   const tags = (Array.isArray(input.tags) ? input.tags : []).map(tagText).filter(Boolean);
   if (!tags.length) problems.push("tags is empty: list every Danbooru tag the Appearance, Outfit and Pussy lines use.");
   const segments = [sec.Appearance, sec.Outfit, sec.Pussy ?? sec.Penis].flatMap((text) =>
-    String(text ?? "").split(/[,.;]/).map((seg) => new Set(seg.toLowerCase().match(/[a-z0-9'-]+/g) ?? [])));
+    // A plural in the sheet ("ear piercings") still writes its singular tag word.
+    String(text ?? "").split(/[,.;]/).map((seg) => new Set((seg.toLowerCase().match(/[a-z0-9'-]+/g) ?? []).flatMap(forms))));
   for (const t of tags) {
     if (known && !known.has(t)) {
       const s = suggestTags(t, known, 5);
-      problems.push(`"${t}" is not a Danbooru general tag${s.length ? `; closest: ${s.join(", ")}` : ""}.`);
+      problems.push(`"${t}" is not a Danbooru general tag${s.length ? `; closest: ${s.join(", ")}` : ""}. Write a real tag in the sheet instead, or drop it from tags; its words can stay as prose.`);
     } else if (!segments.some((seg) => (t.match(/[a-z0-9'-]+/g) ?? []).every((w) => seg.has(w)))) {
-      problems.push(`"${t}" is in tags but not written in Appearance, Outfit or Pussy.`);
+      problems.push(`"${t}" is in tags but not written word for word in one item of Appearance, Outfit or Pussy; write it there or drop it from tags.`);
     }
   }
   if (!tags.some((t) => t.endsWith(" hair")) || !tags.some((t) => t.endsWith(" eyes") || t === "heterochromia")) {
@@ -383,9 +384,10 @@ Compact: every line is facts, not prose. Drop subjects and linking words, join f
 
 ## Looks
 Anime characters, not a realistic sample of any country. Draw hair colour, hairstyle and eye colour from the whole palette in USAGE STATS; black, dark brown or plain blonde hair with brown eyes is one rare choice, never the default. Give a look that reads at a glance: colour + style + one signature (ahoge, streaked hair, hair over one eye, heterochromia). Vary height, build and skin too. The look still fits the person.
-Write Appearance and Outfit in Danbooru tag words with spaces ("side braid", "pink hair"). Prose words with no tag (slender, silver) are fine but are not tags. Colours are separate tags: tags lists "black skirt" and "pleated skirt" for "black pleated skirt".
+Write Appearance and Outfit in Danbooru tag words with spaces ("side braid", "pink hair"). Prose words with no tag (slim, fair) are fine but are not tags. The hair colour and the eye colour are written as their tags: silver hair is "grey hair" or "white hair". Colours are separate tags: tags lists "black skirt" and "pleated skirt" for "black pleated skirt".
 Outfit names each piece by cut (pleated skirt, cardigan, collared shirt), a colour or pattern per piece, accessories (headwear, jewellery, legwear, footwear, bag), and one signature detail only this character wears. Never "top", "bottom" or "outfit".
 tags lists every Danbooru tag that Appearance, Outfit and Pussy are written from, including the hair colour and the eye colour.
+Pussy colour, tightness and shaving (pink, tight, shaved) are prose, never tags; from Pussy only pubic hair tags go in tags ("brown pubic hair", "sparse pubic hair").
 
 ## HOT
 A tag, kink, personality or name word marked HOT in USAGE STATS is overused: pick another. Keep it only when the author asked for it or nothing else fits this character, and then list it in keep_hot with the reason. The author sees every HOT item next to the sheet and decides.
