@@ -94,7 +94,7 @@ A proposal is a fixed sheet: `# Full Name`, then `Age`, `Appearance`, `Outfit`, 
 - every line present, in that order; age 18 or older;
 - at most 120 words below the name, 25 per line, 35 for Appearance;
 - `Personality:` starts with an archetype from `data/personalities.txt`, `Kink:` names an entry from `data/kinks.txt`;
-- every tag the sheet lists is a Danbooru general tag and is written in Appearance, Outfit or Pussy, including the hair and eye colour.
+- every tag the sheet lists is a Danbooru general tag or an alias of one and is written in Appearance, Outfit or Pussy, including the hair and eye colour.
 
 Tags are written with spaces; underscores in the sheet (`pink_hair`) become spaces (`pink hair`).
 
@@ -120,10 +120,18 @@ Usage stats count, across all chats, the appearance tags, kinks, personalities a
 
 ## Tag list
 
-`data/tags.txt` holds Danbooru general-category tags (one per line, underscores as spaces, most-used first). It is built from a Danbooru tag CSV (`tag,category,count,aliases`, sorted by post count) with:
+`data/tags.txt` holds the Danbooru general tags with at least 20 posts (underscores as spaces, most-used first), then their aliases as `alias<TAB>tag` lines. An alias counts as a known tag everywhere, and normalising replaces it with its tag (`blond hair` → `blonde hair`). The list comes from [Mexes/danbooru-tag-taxonomy](https://huggingface.co/datasets/Mexes/danbooru-tag-taxonomy) v1.1 (snapshot 2026-10-02, CC BY 4.0) and is built with:
 
 ```
-tr -d '\r' < danbooru_tags.csv | awk -F, 'NR>1 && $2==0 && $1 !~ /^"/ {gsub(/_/," ",$1); print $1}' > data/tags.txt
+curl -sL https://huggingface.co/datasets/Mexes/danbooru-tag-taxonomy/resolve/1fc970c943534d2184e5bf8f7a3aba108d483b9b/tags.csv | tr -d '\r' | awk -F, '
+  NR > 1 && $2 == "general" && $8 + 0 >= 20 && $1 !~ /^"/ {
+    tag = $1; gsub(/_/, " ", tag); tags[++n] = tag; known[tag] = 1
+    for (i = 9; i <= NF; i++) { a = $i; gsub(/"/, "", a); gsub(/_/, " ", a); if (a != "" && a !~ /^\//) { alias[++m] = a; target[m] = tag } }
+  }
+  END {
+    for (i = 1; i <= n; i++) print tags[i]
+    for (i = 1; i <= m; i++) if (!(alias[i] in known) && !(alias[i] in done)) { done[alias[i]] = 1; print alias[i] "\t" target[i] }
+  }' > data/tags.txt
 ```
 
 If the file is missing, tracking still works; tags are just not singularised or flagged.

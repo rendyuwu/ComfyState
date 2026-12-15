@@ -1,4 +1,4 @@
-import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, workflowValues } from "./state.js";
+import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, workflowValues, parseTags } from "./state.js";
 import { getSettings, systemPrompt } from "./settings.js";
 import { callTools } from "./llm.js";
 import { makeQueue, render, sleep, SIZES } from "./comfy.js";
@@ -41,14 +41,14 @@ async function withStatus(text, task) {
 }
 
 let tagsPromise = null;
-/** Danbooru general tags in popularity order, or null when the file is missing. */
+/** Danbooru general tags (most-used first) and their aliases, each mapped to its tag; null when the file is missing. */
 export function knownTags() {
     return (tagsPromise ??= fetch(new URL("../data/tags.txt", import.meta.url))
         .then((res) => {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             return res.text();
         })
-        .then((text) => new Set(text.split("\n").filter(Boolean)))
+        .then(parseTags)
         .catch((err) => {
             console.warn("[ComfyState] Tag list unavailable, tags are not checked:", err.message);
             return null;

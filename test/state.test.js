@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, normalizeTags, suggestTags, workflowValues,
+  MODULE, outfitsAt, applyToolCalls, buildPositivePrompt, visibleOutfit, fillWorkflow, normalizeTags, suggestTags, workflowValues, parseTags,
 } from "../src/state.js";
 import { defaults } from "../src/settings.js";
 
@@ -101,10 +101,14 @@ test("10. normalizeTags: underscores, case, whitespace, dedupe", () => {
   assert.equal(normalizeTags("Long_Hair,  long hair, BLUE EYES", null), "long hair, blue eyes");
 });
 
-const known = new Set(["braid", "glass", "glasses", "horse", "thighhighs", "pony"]);
+const known = parseTags("braid\nglass\nglasses\nhorse\nthighhighs\npony\nthigh highs\tthighhighs");
 
 test("11. singular forms: first known candidate; known tags untouched", () => {
   assert.equal(normalizeTags("braids, horses, glasses, thighhighs, ponies", known), "braid, horse, glasses, thighhighs, pony");
+});
+
+test("11b. an alias becomes its tag and dedupes with it", () => {
+  assert.equal(normalizeTags("Thigh_Highs, braids, thighhighs", known), "thighhighs, braid");
 });
 
 test("12. unknown tags are kept; no singularising without a tag list", () => {
@@ -113,14 +117,15 @@ test("12. unknown tags are kept; no singularising without a tag list", () => {
 });
 
 test("13. suggestTags: core word, no parentheses, ranked, limited", () => {
-  const fixture = new Set(["long hair", "silver trim", "hair (object)", "short hair", "black hair", "blonde hair", "brown hair", "blue hair", "hair ornament"]);
+  const fixture = parseTags("long hair\nsilver trim\nhair (object)\nshort hair\nblack hair\nblonde hair\nbrown hair\nblue hair\nhair ornament");
   assert.deepEqual(suggestTags("silver hair", fixture), ["long hair", "short hair", "black hair", "blonde hair", "brown hair"]);
   assert.deepEqual(suggestTags("qqqq", fixture), []);
-  assert.deepEqual(suggestTags("long hair", new Set(["short hair", "long hair", "hair"])), ["long hair", "short hair", "hair"]);
+  assert.deepEqual(suggestTags("long hair", parseTags("short hair\nlong hair\nhair")), ["long hair", "short hair", "hair"]);
+  assert.deepEqual(suggestTags("blond hair", parseTags("blonde hair\nblond hair\tblonde hair")), ["blonde hair"]);
 });
 
 test("14. recorded reply: appearance normalized, outfit kept, empty outfit rejected", () => {
-  const known = new Set(["1girl", "long hair", "braid", "freckles"]);
+  const known = parseTags("1girl\nlong hair\nbraid\nfreckles");
   const messageText = "Elena wore a green sundress and leather sandals. Then she took it all off.";
   const r = apply([
     { name: "add_npc", input: { name: "Elena", appearance: "1girl, long hair, braids, freckles", outfit: "green sundress, leather sandals", evidence: "Elena wore a green sundress" } },
@@ -178,6 +183,11 @@ test("17d. a nude visible_outfit the outfit lacks is recorded as the new outfit,
   assert.deepEqual(r.ops, [{ name: "anna", outfit: "black choker, nude" }]);
   assert.deepEqual(r.rejected.map((x) => x.reason), ["not in anna's outfit: red scarf"]);
   assert.deepEqual(apply([img("nude")], { npcs: { anna }, outfits: { anna: "completely nude" } }).ops, []);
+});
+
+test("17e. a visible list stored before its alias was known still matches", () => {
+  assert.equal(visibleOutfit("white shirt, thigh highs", "thigh highs", known), "thigh highs");
+  assert.equal(visibleOutfit("white shirt, thighhighs", "thigh highs", known), "thighhighs");
 });
 
 test("18. visible_outfit \"\" is no error; a missing field is reported", () => {

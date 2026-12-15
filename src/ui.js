@@ -148,7 +148,7 @@ function unknownTags(known, text) {
     return known ? splitTags(text).filter((tag) => !known.has(normalizeTags(tag, null))) : [];
 }
 
-// One scan of the tag list per unknown tag, not per editor redraw; `known` is the same Set all session.
+// One scan of the tag list per unknown tag, not per editor redraw; `known` is the same Map all session.
 const suggestions = new Map();
 
 /** One small native picker per unknown tag, wrapping on one line: "⚠ tag", then its suggestions. */

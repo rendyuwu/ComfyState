@@ -63,7 +63,7 @@ export function extractTags(text, known, pubicOnly = false) {
       for (let n = Math.min(4, words.length - i); n > 0; n--) {
         const name = words.slice(i, i + n).join(" ");
         if (known.has(name)) {
-          found.add(name.replaceAll(" ", "_"));
+          found.add(known.get(name).replaceAll(" ", "_"));
           step = n;
           break;
         }
@@ -140,7 +140,7 @@ export function importLedger(ledger, data) {
 
 // Hair, eye, skin and build choices the generator can draw from; underscore keys as in data/tags.txt.
 export const PALETTE = [
-  ["Hair colour", "pink_hair blue_hair light_blue_hair dark_blue_hair purple_hair green_hair aqua_hair white_hair grey_hair red_hair orange_hair blonde_hair light_brown_hair brown_hair black_hair"],
+  ["Hair colour", "pink_hair blue_hair light_blue_hair dark_blue_hair purple_hair green_hair aqua_hair white_hair grey_hair red_hair orange_hair blonde_hair brown_hair black_hair"],
   ["Hair, several colours", "multicolored_hair streaked_hair gradient_hair colored_inner_hair"],
   ["Hair style", "drill_hair twin_drills ahoge antenna_hair double_bun hair_bun side_ponytail braided_ponytail twin_braids crown_braid single_braid low_twintails half_updo asymmetrical_hair short_hair_with_long_locks hair_intakes hair_over_one_eye very_long_hair wavy_hair curly_hair messy_hair long_hair short_hair bob_cut hime_cut ponytail twintails side_braid sidelocks blunt_bangs hair_between_eyes"],
   ["Eye colour", "red_eyes pink_eyes purple_eyes yellow_eyes orange_eyes aqua_eyes blue_eyes green_eyes brown_eyes grey_eyes heterochromia gradient_eyes"],

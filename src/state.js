@@ -47,29 +47,35 @@ export function outfitsAt(chat, uptoIndex) {
   return outfits;
 }
 
-// Singular candidates in order; the first one `known` has wins. Known tags and unknown-without-match stay as is.
-const singular = (t, known) => {
-  if (!known || known.has(t)) return t;
-  const c = [t.endsWith("ies") && t.slice(0, -3) + "y", t.endsWith("es") && t.slice(0, -2), t.endsWith("s") && t.slice(0, -1)];
-  return c.find((x) => x && known.has(x)) ?? t;
+/** data/tags.txt -> Map of every known name to its tag: "tag" lines (most-used first) map to themselves, "alias<TAB>tag" lines to the tag. */
+export const parseTags = (text) => new Map(text.split("\n").filter(Boolean).map((line) => {
+  const [name, tag = name] = line.split("\t");
+  return [name, tag];
+}));
+
+// The tag, then singular candidates in order; the first one `known` has wins, as the tag it names (an alias gives its tag). No match stays as is.
+const canonical = (t, known) => {
+  if (!known) return t;
+  const c = [t, t.endsWith("ies") && t.slice(0, -3) + "y", t.endsWith("es") && t.slice(0, -2), t.endsWith("s") && t.slice(0, -1)];
+  return known.get(c.find((x) => x && known.has(x))) ?? t;
 };
 
 export function normalizeTags(text, known) {
   const tags = String(text ?? "").split(",")
-    .map((t) => singular(t.toLowerCase().replaceAll("_", " ").replace(/\s+/g, " ").trim(), known))
+    .map((t) => canonical(t.toLowerCase().replaceAll("_", " ").replace(/\s+/g, " ").trim(), known))
     .filter(Boolean);
   return [...new Set(tags)].join(", ");
 }
 
 // Candidates: tags containing the last keyword (>= 3 chars) as a whole word, no parentheses.
-// Ranked by keywords matched, then by `known` iteration order (= popularity).
+// Ranked by keywords matched, then by `known` iteration order (= popularity). Aliases are never suggested.
 export function suggestTags(tag, known, limit = 5) {
   const keys = String(tag).toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
   if (!keys.length) return [];
   const core = keys[keys.length - 1];
   const hits = [];
-  for (const t of known) {
-    if (/[()]/.test(t)) continue;
+  for (const [t, tag] of known) {
+    if (t !== tag || /[()]/.test(t)) continue;
     const words = t.split(" ");
     if (!words.includes(core)) continue;
     hits.push({ t, score: keys.filter((k) => words.includes(k)).length });
@@ -199,7 +205,8 @@ const WHOLE_BODY = new Set(["nude", "completely nude"]);
 // null when there is no list or nothing listed is in the outfit or WHOLE_BODY: what shows is unknown.
 export function visibleOutfit(outfit, visible, known) {
   if (typeof visible !== "string") return null;
-  const keep = new Set(visible.split(", "));
+  // Normalized again: a list stored before an alias was known still holds the alias.
+  const keep = new Set(normalizeTags(visible, known).split(", "));
   let listed = 0, whole = false;
   const tags = String(outfit ?? "").split(",").map((t) => t.trim()).filter(Boolean).filter((t) => {
     const n = normalizeTags(t, known);

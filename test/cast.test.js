@@ -5,9 +5,10 @@ import {
   parseVocab, matchVocab, lead, extractTags, parseSheet, isHot, tally, ledgerSummary, importLedger, statsBlock,
   checkProposal, applyCast, castText, CAST_HEADER, GENERATOR_PROMPT,
 } from "../src/cast.js";
+import { parseTags } from "../src/state.js";
 
 const read = (f) => readFileSync(new URL(`../data/${f}`, import.meta.url), "utf8");
-const known = new Set(read("tags.txt").split("\n").filter(Boolean));
+const known = parseTags(read("tags.txt"));
 const kinks = parseVocab(read("kinks.txt"), "kinks.txt");
 const personalities = parseVocab(read("personalities.txt"), "personalities.txt");
 
@@ -72,6 +73,16 @@ test("the prompt's own example sheet passes, with its record and looks", () => {
   assert.ok(!draft.record.tags.cream);
   assert.ok(draft.looks.outfit.includes("cream cardigan") && draft.looks.outfit.includes("red hair ribbon"));
   assert.ok(!draft.looks.appearance.includes("158cm"));
+});
+
+test("an alias in tags passes and reaches the looks and the record as its tag", () => {
+  const { problems, draft } = check({
+    sheet: swap("Brown hair, loose side braid", "Blond hair, loose side braid"),
+    tags: TAGS.map((t) => (t === "brown hair" ? "blond hair" : t)),
+  });
+  assert.deepEqual(problems, []);
+  assert.ok(draft.looks.appearance.startsWith("blonde hair, "), draft.looks.appearance);
+  assert.equal(draft.record.tags.blonde_hair, 1);
 });
 
 test("underscore tags in a sheet become spaced; emoticons stay", () => {
