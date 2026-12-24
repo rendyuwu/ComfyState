@@ -2,6 +2,7 @@ import { MODULE, TOOLS, outfitsAt, applyToolCalls, buildPositivePrompt, visibleO
 import { getSettings, systemPrompt } from "./settings.js";
 import { callTools } from "./llm.js";
 import { makeQueue, render, sleep, SIZES } from "./comfy.js";
+import { keepShown } from "./images.js";
 
 const ctx = () => SillyTavern.getContext();
 const NO_IMAGE_TOOLS = TOOLS.filter((t) => t.name !== "generate_image");
@@ -350,7 +351,9 @@ function enqueueImage(msg, { characters, visible, count, scene, ar, rating, acti
             [MODULE]: { characters: chars, visible, count, scene, ar, rating, action, seed },
         });
         extra.media_index = extra.media.length - 1;
-        c.appendMediaToMessage(msg, $(`#chat .mes[mesid="${index}"]`));
+        const $mes = $(`#chat .mes[mesid="${index}"]`);
+        keepShown($mes[0]);
+        c.appendMediaToMessage(msg, $mes);
         await c.saveChat();
     })).catch((err) => fail(err, runEpoch));
 }

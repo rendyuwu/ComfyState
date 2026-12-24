@@ -7,6 +7,9 @@
         <div class="inline-drawer-content">
             <label class="checkbox_label"><input id="comfystate_enabled" type="checkbox" /> <span>Enabled</span></label>
 
+            <label>Messages that keep their images (newest N; 0 = all) <input id="comfystate_chat_images" class="text_pole" type="number" min="0" /></label>
+            <small>Older messages show a Load image button instead, so a long chat opens faster.</small>
+
             <h4>Tracker LLM (Anthropic Messages API)</h4>
             <label for="comfystate_llm_url">Endpoint</label>
             <input id="comfystate_llm_url" class="text_pole" type="text" placeholder="https://api.anthropic.com" />

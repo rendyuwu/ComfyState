@@ -16,6 +16,7 @@ export const DEFAULT_SYSTEM_PROMPT = `You track how the characters in a roleplay
 
 export const defaults = {
     enabled: true,
+    chat_images: 0,
     llm_url: "",
     llm_auth: "x-api-key",
     llm_key: "",

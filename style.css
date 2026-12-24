@@ -1,3 +1,12 @@
+.comfystate-load-image {
+    width: fit-content;
+}
+
+/* ST puts the image in and scrolls by its height before it is taken out again: no height, no jump. */
+.mes.comfystate-image-hidden .mes_img_container {
+    display: none;
+}
+
 .comfystate-npc {
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 10px;

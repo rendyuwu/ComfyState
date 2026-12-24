@@ -48,6 +48,10 @@ Use your SillyTavern origin (scheme, host and port as shown in the address bar),
 
 Images are downscaled to at most 1280 px, re-encoded as WebP and uploaded into SillyTavern's own image folder, so chats still show them when ComfyUI is off or on another device.
 
+### Images in a long chat
+
+**Messages that keep their images** (top of the settings panel) keeps only the images of the newest N messages that have one, so a long chat opens without loading them all; 0, the default, keeps every image. A new image pushes the oldest one out. Older messages show a **Load image** button instead. An image you load that way, or add to an older message (Re-run, New image, SillyTavern's paintbrush or paperclip), stays until the chat is reopened. `/chat-render`, `/chat-jump` and `/cut` still download the old images of the messages they bring in, then hide them. Images you attached yourself or made with other extensions count too. Nothing is deleted: the files and the chat stay as they are.
+
 ### Workflows
 
 The bundled `workflows/default.json` is a plain SDXL text-to-image graph. Its checkpoint, steps, CFG, sampler, scheduler and denoise come from the settings panel. To use another workflow, export it from ComfyUI with **Save (API Format)**, put these placeholders where the values go (in quotes), and paste the JSON into the Workflow field. They are the same placeholders ComfyInject uses, so a ComfyInject workflow works as is.
